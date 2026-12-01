@@ -573,7 +573,7 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
     H.recordStep = (ev = {}) => {
       const e = { t: time, kind: 'step', surface: ev.surface ?? 'grass', foot: ev.foot ?? 0, pan: ev.pan ?? 0, seed: ev.seed ?? hashSeed('step', flapEvents.length) };
       flapEvents.push(e);
-      sound.step(e);
+      if (H.onFootstep) H.onFootstep(e); else sound.step(e);   // the game may voice the hero's steps itself (softer, with a volume setting)
     };
     let up = false;
     // one piece rises (or folds flat) after `delay`, its paper sound placed where it stands
