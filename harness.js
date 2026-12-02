@@ -623,9 +623,10 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
     if (flags.WALK && hero) {
       // physical keys (e.code: any layout, caps lock or shift), no modifier chords, all released when the page loses
       // focus (a key let go in another window never sticks)
-      addEventListener('keydown', (e) => { if (!KEYS[e.code] || e.metaKey || e.ctrlKey || e.altKey) return; keys.add(e.code); e.preventDefault(); });
+      addEventListener('keydown', (e) => { if (!KEYS[e.code] || e.metaKey || e.ctrlKey || e.altKey ||
+          e.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return; keys.add(e.code); e.preventDefault(); });
       addEventListener('keyup', (e) => keys.delete(e.code));
-      addEventListener('blur', () => keys.clear());
+      addEventListener('blur', () => { keys.clear(); vel.set(0, 0, 0); });
       document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); });
     }
     // camera window (as the source game frames its player): a STILL zone round the hero where the camera does not move
@@ -762,7 +763,8 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
     function walkStep(dt) {
       let ix = 0, iz = 0;
       if (!H.blockMove) for (const c of keys) { ix += KEYS[c][0]; iz += KEYS[c][1]; }   // H.blockMove: the scene's UI holds her still (a panel or a talk is open)
-      if (steering) [ix, iz] = steering;                       // steer(x, z): a scripted stick (a video along a route)
+      if (!H.blockMove && steering) [ix, iz] = steering;
+      if (H.blockMove) vel.set(0, 0, 0);                       // steer(x, z): a scripted stick (a video along a route)
       const il = Math.hypot(ix, iz), wx = il ? ix / il : 0, wz = il ? iz / il : 0;
       if (il && !moved) { moved = true; if (focus && !focusAt) { focusFrom.copy(post.focus); focusBlend = 0; } }   // the lens eases from the overview's subject to him
       // velocity: a constant-rate approach to the wanted one

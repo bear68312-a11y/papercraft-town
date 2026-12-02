@@ -3,7 +3,7 @@
 // PAPER SPEC
 // BRIEF    a fantasy ("isekai") town in pop-up papercraft; the heroine walks it with WASD; her art is the user's PNG
 // SUBJECT  a crystal fountain on a plaza printed with a lilac magic circle, ringed by timber-frame guild houses, a mage
-//          tower and market stalls; the reader looks first at the heroine on the cobbled road at the plaza's edge
+//          tower and four shops in its houses; the reader looks first at the heroine on the cobbled road at the plaza's edge
 // STOCK    cream cardstock, quiet fibre (0.35 felt); the heroine: a laminated cutout of her art with a printed cut edge
 // PALETTE  ground #cdc9a6 / #b9bd93 / #d8cfae, road #e8dcc0 + cobble #b9a585, lead family the roofs: teal #3f7f80,
 //          brick-red #b4523c, indigo #4c5996, plum #7a4a78; plaster #efe2c4, timber #5a3a2a; accents gold #e0b24a,
@@ -13,7 +13,7 @@
 // GROUND   pale sage paper, a torn cobbled road (bends twice in frame) and a cross lane, a round cobbled plaza with a
 //          printed magic circle; grass ticks and tiny flowers in drifts
 // LAYOUT   road from the lower right through the plaza to the top left; houses round the plaza, the tower behind it to
-//          the left, stalls on the plaza rim, a quest board by the road; woods and crystal groups outside the town
+//          the left, shop signs by four house doors, a quest board by the road; woods and crystal groups outside the town
 // TYPES    houses: box folds; tower: 10-sided prism with a cone; fountain: octagon prism + crossed crystal; trees: crosses;
 //          bushes: layered cards; props / critters: facing cards; far castle: a backdrop flat on stepped hill sails
 // LIFE     drifting petals, butterflies at the flower beds, a flock of birds, cloud shadows, slimes that hop and shy away
@@ -22,6 +22,7 @@ import * as P2 from 'papercraft/lib/paperkit-2d.js';
 import { layeredCard, clusterLayout, boxFold, prismFold, imageCard, makeCard } from 'papercraft/lib/paperkit-3d.js';
 import { createLife } from 'papercraft/lib/paper-life.js';
 import { createHarness } from './harness.js';
+import { MINT_LEAF, MINT_STEMS, MINT_LEAVES, MINT_FLOWERS } from './ui-art.js';
 import { initGame } from './game-ui.js';
 
 // the heroine: the default picture, or the player's own one from the start screen (a blob URL kept in this browser)
@@ -57,15 +58,27 @@ const inR = (R, x, z, m = 0) => Math.abs(x - R.x) < R.w / 2 - 1 - m && z > R.z -
 // the inn's 2F: a corridor with three doors, and the three guest rooms (one per room tier), further south on the backstage
 const INN2 = { x: 112, z: 27, w: 30, d: 10 };
 const ROOMS2 = { small: { x: 90, z: 62, w: 14, d: 12 }, std: { x: 112, z: 62, w: 16, d: 12 }, suite: { x: 134, z: 62, w: 18, d: 12 } };
-const inRoom = (x, z, m = 0) => inR(ROOM, x, z, m) || inR(INN, x, z, m) || inR(INN2, x, z, m) || Object.values(ROOMS2).some((R) => inR(R, x, z, m));
-const VIEW_TOWN = 64, VIEW_ROOM = 38;                   // camera distance outside / inside
+// the four shops (更新項目 08): each opens from a plaza house; their insides stand in a row on the backstage's north end
+// (a 2 x 2 grid, far enough apart that the room's camera never sees the next shop)
+const SHOPR = { weapon: { x: 84, z: -76, w: 16, d: 13 }, food: { x: 116, z: -76, w: 16, d: 13 }, stone: { x: 84, z: -106, w: 16, d: 13 }, tailor: { x: 116, z: -106, w: 16, d: 13 } };
+const SHOP_INFO = {
+  weapon: { name: '武器店', sign: ['武器', '鍛冶'], col: '#7a3a2e', wall: ['#e6d6c2', '#c8b29a'], img: 'npc_weapon', h: 5.3, home: 12, floor: ['#a08a72', '#8e7862', '#7a3a2e', C.gold] },
+  food:   { name: '食品店', sign: ['食品', '麵包'], col: '#8a5a2a', wall: ['#f4e4c4', '#dcc49c'], img: 'npc_food', h: 4.8, home: 11, floor: ['#c8a070', '#b48a5c', '#a8503a', '#f3e6c8'] },
+  stone:  { name: '魔石店', sign: ['魔石', '研磨'], col: '#3f4f7a', wall: ['#dcd6ec', '#b4aad0'], img: 'npc_stone', h: 5.2, home: 0, floor: ['#9a8a9e', '#887890', '#3f4f7a', C.gold] },
+  tailor: { name: '裁縫店', sign: ['裁縫', '布料'], col: '#a85a78', wall: ['#f6e2e4', '#dcbec4'], img: 'npc_tailor', h: 5.0, home: 3, floor: ['#d0aa80', '#bc966c', '#c87890', '#f3e6c8'] },
+};
+const inRoom = (x, z, m = 0) => inR(ROOM, x, z, m) || inR(INN, x, z, m) || inR(INN2, x, z, m) || Object.values(ROOMS2).some((R) => inR(R, x, z, m)) || Object.values(SHOPR).some((R) => inR(R, x, z, m));
+const VIEW_TOWN = 64, VIEW_ROOM = 38;
+const ZOOM = { min: .7, max: 2.5, rate: .0012, damping: 12 };
+let zoomTarget = 1, zoomScale = 1;                   // camera distance outside / inside
 
 // autoOpen false: the world never folds on a click; pieces rise as the heroine comes near them (section 7)
-const H = createHarness({ ground: C.ground, view: { pitch: 47, dist: VIEW_TOWN, target: [PL.x + 1, 1.5, -7] }, bounds: { x0: -200, x1: 150, z0: -95, z1: 80 }, play: true, autoOpen: false,
-  walkArea: { x0: TOWN.x0, x1: 145, z0: TOWN.z0, z1: 70 }, subject: HERO_AT });
+const H = createHarness({ ground: C.ground, view: { pitch: 47, dist: VIEW_TOWN, target: [PL.x + 1, 1.5, -7] }, bounds: { x0: -200, x1: 150, z0: -126, z1: 80 }, play: true, autoOpen: false,
+  walkArea: { x0: TOWN.x0, x1: 145, z0: -114, z1: 70 }, subject: HERO_AT });
 const { walk, flags } = H;
 walk.block((x, z) => x > TOWN.x1 && !inRoom(x, z));     // between the town and the room: nothing to walk on
 walk.block((x, z) => x <= TOWN.x1 && z > TOWN.z1);       // the town's own south edge (the walk area runs further south for the inn's 2F)
+walk.block((x, z) => x <= TOWN.x1 && z < TOWN.z0);       // and its north edge (the walk area runs further north for the shops)
 let RES = 1;
 const popup = (pts, paint, o = {}) => H.popup(pts, paint, { res: RES, ...o });
 
@@ -121,8 +134,8 @@ H.printGround(({ g, ppu, X, Z, rnd, washes, torn, band, bandOf, drifts }) => {
     torn(pts, P2.rgba('#c9cfa8', 0.85)); }
   // the guild hall inside: dark backstage paper all round, a plank floor, a runner from the door to the counter
   {
-    g.fillStyle = '#3a2a32'; g.fillRect(X(ROOM.x - 42), Z(ROOM.z - 60), 90 * ppu, 145 * ppu);
-    g.fillStyle = 'rgba(169,150,208,0.10)'; for (let k = 0; k < 560; k++) { const x = ROOM.x - 42 + rnd() * 80, z = ROOM.z - 60 + rnd() * 140; if (inRoom(x, z, -2)) continue; g.beginPath(); g.arc(X(x), Z(z), (0.1 + rnd() * 0.25) * ppu, 0, 7); g.fill(); }
+    g.fillStyle = '#3a2a32'; g.fillRect(X(70), Z(-126), 80 * ppu, 211 * ppu); g.fillRect(X(62), Z(-126), 8 * ppu, 64 * ppu);   // (a little wider at the north end, round the shops)
+    g.fillStyle = 'rgba(169,150,208,0.10)'; for (let k = 0; k < 720; k++) { const x = 70 + rnd() * 80, z = -126 + rnd() * 208; if (inRoom(x, z, -2)) continue; g.beginPath(); g.arc(X(x), Z(z), (0.1 + rnd() * 0.25) * ppu, 0, 7); g.fill(); }
     // a plank floor, a runner rug and an exit mat for each inside (the guild hall, the inn)
     const floor = (R, light, dark, rug, rugEdge) => {
       const x0 = R.x - R.w / 2, z0 = R.z - R.d / 2;
@@ -145,6 +158,7 @@ H.printGround(({ g, ppu, X, Z, rnd, washes, torn, band, bandOf, drifts }) => {
     floor(ROOMS2.small, '#c8a070', '#b48a5c', '#b88a6a', '#f3e6c8');
     floor(ROOMS2.std, '#b98552', '#a56f42', '#6a8a7a', '#f3e6c8');
     floor(ROOMS2.suite, '#8a5a3a', '#7a4a2e', '#3f4f7a', C.gold);
+    for (const [k, R] of Object.entries(SHOPR)) floor(R, ...SHOP_INFO[k].floor);
     { const R = ROOMS2.suite; g.fillStyle = 'rgba(255,240,180,0.85)'; for (let k = 0; k < 30; k++) { const x = R.x - 4 + rnd() * 8, z = R.z - 3 + rnd() * 6; g.beginPath(); g.arc(X(x), Z(z), 0.08 * ppu, 0, 7); g.fill(); } }   // the suite's starry rug
   }
   drifts((x, y) => {
@@ -332,29 +346,6 @@ const K = {
       P.draw((g) => { g.fillStyle = P2.rgba(C.ink, 0.55); for (const [x, y, w, h] of notes) for (let k = 0; k < 3; k++) g.fillRect(x + 0.08, y + h - 0.18 - k * 0.14, w * (0.6 - k * 0.12), 0.04); g.fillStyle = '#c8513f'; for (const [x, y, w, h] of notes) { g.beginPath(); g.arc(x + w / 2, y + h - 0.06, 0.05, 0, 7); g.fill(); } });
       void box; P.innerShade('#2a1608', { alpha: 0.3, blurPx: 6 }); }],
 };
-// market stall: counter, a dark booth with goods on shelves, a striped scalloped awning
-// kind: what the stall sells (weapon / stone / food), printed on its shelves
-const stall = (awn, kind) => [[[-1.5, 0], [1.5, 0], [1.5, 2.3], [1.85, 2.3], [1.85, 2.6], [1.3, 3.5], [-1.3, 3.5], [-1.85, 2.6], [-1.85, 2.3], [-1.5, 2.3]],
-  (P) => {
-    P.fill('#3a2a30'); P.felt(0.3);
-    P.layer((g) => { g.fillRect(-1.4, 1.75, 2.8, 0.1); g.fillRect(-1.4, 1.2, 2.8, 0.1); }, '#7a5236', { depth: 0.5 });
-    if (kind === 'weapon') {         // swords on the rack, a round shield
-      P.layer((g) => { for (let i = 0; i < 5; i++) { const x = -1.2 + i * 0.32; g.beginPath(); g.moveTo(x, 1.3); g.lineTo(x + 0.12, 1.3); g.lineTo(x + 0.12, 2.0); g.lineTo(x + 0.06, 2.15); g.lineTo(x, 2.0); g.closePath(); g.fill(); } }, '#cfd6dc', { depth: 0.5 });
-      P.layer((g) => { for (let i = 0; i < 5; i++) g.fillRect(-1.25 + i * 0.32, 1.38, 0.22, 0.07); }, C.gold, { depth: 0.4 });
-      P.layer((g) => { g.beginPath(); g.arc(0.85, 1.72, 0.38, 0, 7); g.fill(); }, C.teal, { depth: 0.6 });
-      P.layer((g) => { g.beginPath(); g.arc(0.85, 1.72, 0.13, 0, 7); g.fill(); }, C.gold, { depth: 0.4 });
-    } else if (kind === 'stone') {   // rows of glowing magic stones
-      const cols = ['#e0603f', '#4f9ad0', '#8fd08a', '#b98a4a', '#f2d36a', C.lilac];
-      cols.forEach((col, i) => { const gem = (g) => { for (const y of [1.32, 1.86]) { const x = -1.15 + i * 0.46; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 0.13, y + 0.16); g.lineTo(x, y + 0.36); g.lineTo(x - 0.13, y + 0.16); g.closePath(); g.fill(); } }; P.layer(gem, col, { depth: 0.4 }); P.glow(gem); });
-    } else {                         // loaves and apples
-      P.layer((g) => { for (let i = 0; i < 5; i++) { g.beginPath(); g.ellipse(-1.1 + i * 0.55, 1.42, 0.22, 0.13, 0, 0, 7); g.fill(); } }, '#d9a35a', { depth: 0.5 });
-      P.layer((g) => { for (let i = 0; i < 7; i++) { g.beginPath(); g.arc(-1.15 + i * 0.38, 1.98, 0.15, 0, 7); g.fill(); } }, '#c8453a', { depth: 0.5 });
-    }
-    P.layer((g) => g.fillRect(-1.55, -0.1, 3.1, 1.2), '#8a5a34', { depth: 0.8 });
-    P.marks('stripe', { color: '#6e4428', alpha: 0.5, size: 0.05, region: R([-1.5, 0, 1.5, 1.1]) });
-    P.layer((g) => { g.beginPath(); g.moveTo(-1.85, 2.3); g.lineTo(1.85, 2.3); g.lineTo(1.85, 2.6); g.lineTo(1.3, 3.5); g.lineTo(-1.3, 3.5); g.lineTo(-1.85, 2.6); g.closePath(); g.fill(); for (let i = 0; i < 8; i++) { g.beginPath(); g.arc(-1.62 + i * 0.465, 2.3, 0.23, Math.PI, 0); g.fill(); } }, '#f3e6c8', { depth: 0.8 });
-    P.layer((g) => { for (let i = 0; i < 8; i += 2) { const x = -1.85 + i * 0.4625; g.beginPath(); g.moveTo(x, 2.3); g.lineTo(x + 0.4625, 2.3); g.lineTo(x * 0.7 + 0.4625 * 0.7, 3.5); g.lineTo(x * 0.7, 3.5); g.closePath(); g.fill(); g.beginPath(); g.arc(x + 0.23, 2.3, 0.23, Math.PI, 0); g.fill(); } }, awn, { depth: 0.6 });
-    P.innerShade('#1e1018', { alpha: 0.3, blurPx: 8 }); }];
 // the far castle: a backdrop flat on the far edge, its towers cut by the top of the frame
 const castle = () => [P2.fromDrawing((g) => {
   D.rect(g, -9, 0, 18, 6); D.rect(g, -4, 0, 8, 10);
@@ -411,6 +402,8 @@ const innSign = () => [[[-0.14, 0], [0.14, 0], [0.14, 2.1], [1.6, 2.1], [1.6, 3.
 // ---- the guild hall inside: a pop-up room (back wall, side walls, counter, receptionist, quest board, tables) -------
 const receptionistImg = new Image(); receptionistImg.src = './assets/receptionist.png';
 const rosannaImg = new Image(); rosannaImg.src = './assets/rosanna.png'; await rosannaImg.decode();
+// the four shopkeepers (the developer's portraits, cut out)
+const SHOPIMG = Object.fromEntries(await Promise.all(Object.entries(SHOP_INFO).map(async ([k, I]) => { const im = new Image(); im.src = `./assets/${I.img}.png`; await im.decode(); return [k, im]; })));
 // the bosses and the beetle king's brood (the user's monster sheets, cut out: front views, their back views behind)
 const BIMG = Object.fromEntries(await Promise.all(['bear_calm', 'bear_calm_back', 'bear_rage', 'bear_rage_back', 'spider', 'spider_back', 'king', 'baby', 'baby_back'].map(async (k) => { const im = new Image(); im.src = `./assets/${k}.png`; await im.decode(); return [k, im]; })));
 const BOSSES = [];
@@ -770,6 +763,228 @@ function buildLaundry(ix, iz, iyaw, io) {
   INTER.push({ kind: 'rack', x: rx, z: rz + 1.8, y: 3.4, r: 2.2, label: '把床單晾起來' });
 }
 
+// ---- the four shops (更新項目 08) ----------------------------------------------------------------------------------
+// outside: a hanging sign by the house's door, an icon of the trade and its name; inside: a pop-up room with the counter
+// and the shopkeeper on the left, the goods on the wall and in front, and the trade's work corner on the right
+const tradeIcon = (key) => (g) => {
+  if (key === 'weapon') { g.save(); g.translate(-1.0, 3.0); for (const s of [1, -1]) { g.save(); g.rotate(s * 0.75); g.fillRect(-0.05, -0.5, 0.1, 1.0); g.fillRect(-0.18, -0.3, 0.36, 0.07); g.restore(); } g.restore(); }
+  else if (key === 'food') { g.beginPath(); g.ellipse(-1.0, 2.95, 0.42, 0.22, 0.3, 0, 7); g.fill(); }
+  else if (key === 'stone') { g.beginPath(); g.moveTo(-1.0, 2.5); g.lineTo(-0.72, 2.95); g.lineTo(-1.0, 3.45); g.lineTo(-1.28, 2.95); g.closePath(); g.fill(); }
+  else { g.save(); g.translate(-1.0, 2.95); g.rotate(0.6); g.fillRect(-0.03, -0.45, 0.06, 0.9); g.restore(); g.beginPath(); g.arc(-1.18, 2.62, 0.12, 0, 7); g.arc(-0.82, 2.62, 0.12, 0, 7); g.fill(); }
+};
+const shopSign = (key) => { const I = SHOP_INFO[key]; return [[[-0.14, 0], [0.14, 0], [0.14, 2.1], [1.6, 2.1], [1.6, 3.8], [-1.6, 3.8], [-1.6, 2.1], [-0.14, 2.1]], (P) => {
+  woodPaint('#7a5236', { planks: 1, vertical: true })(P);
+  P.layer((g) => g.fillRect(-1.45, 2.25, 2.9, 1.4), I.col, { rim: 0.5 });
+  P.layer(tradeIcon(key), key === 'stone' ? '#bfe4ff' : '#f3d88a', { depth: 0.4 });
+  if (key === 'stone') P.glow(tradeIcon(key));
+  P.draw((g) => { g.save(); g.translate(0.4, 2.95); g.scale(0.01, -0.01); g.fillStyle = '#fff6e0'; g.font = 'bold 44px "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(I.sign[0], 0, -16); g.font = 'bold 28px "Microsoft JhengHei", sans-serif'; g.fillText(I.sign[1], 0, 30); g.restore(); });
+  P.innerShade('#1e1410', { alpha: 0.3, blurPx: 6 });
+}]; };
+// each shop's back wall: its own wallpaper, a window, the name plaque over the counter and its goods
+const shopWall = (key) => (P) => {
+  const { box } = P, W = box.w, x0 = box.x0, y1 = box.y1, I = SHOP_INFO[key];
+  P.gradient(I.wall[0], I.wall[1]); P.felt(0.35);
+  P.marks(key === 'stone' ? 'dot' : 'stripe', { color: P2.shade(I.wall[1], -0.15), alpha: 0.25, size: key === 'stone' ? 0.02 : 0.05, density: 0.4, region: R([x0, 2, box.x1, y1]) });
+  P.layer((g) => g.fillRect(x0 - 0.1, -0.1, W + 0.2, 2.0), '#7a5236', { depth: 0.8 });
+  P.marks('stripe', { color: '#5e3c28', alpha: 0.4, size: 0.06, region: R([x0, 0, box.x1, 1.9]) });
+  P.layer((g) => { g.fillRect(x0, 1.9, W, 0.2); g.fillRect(x0, y1 - 0.4, W, 0.4); }, C.timber, { depth: 0.9 });
+  // an arched window between the shopkeeper and the goods
+  { const cx = -1.25, pane = (g) => { g.beginPath(); g.moveTo(cx - 0.75, 3.2); g.lineTo(cx + 0.75, 3.2); g.lineTo(cx + 0.75, 4.8); g.arc(cx, 4.8, 0.75, 0, Math.PI); g.closePath(); g.fill(); };
+    P.layer((g) => { g.beginPath(); g.moveTo(cx - 0.9, 3.05); g.lineTo(cx + 0.9, 3.05); g.lineTo(cx + 0.9, 4.8); g.arc(cx, 4.8, 0.9, 0, Math.PI); g.closePath(); g.fill(); }, C.timber, { depth: 0.6 });
+    P.layer(pane, key === 'stone' ? '#c8c0ec' : '#cfe0f0', { shadow: 0.4 }); P.glow(pane);
+    P.draw((g) => { g.fillStyle = C.timber; g.fillRect(cx - 0.05, 3.2, 0.1, 2.3); g.fillRect(cx - 0.75, 4.3, 1.5, 0.08); }); }
+  // the name plaque on the far left, beside the shopkeeper (low enough to stay in the room camera's frame)
+  P.layer((g) => { g.beginPath(); g.roundRect ? g.roundRect(-7.4, 3.9, 2.8, 1.2, 0.2) : g.rect(-7.4, 3.9, 2.8, 1.2); g.fill(); }, I.col, { rim: 0.5 });
+  P.layer((g) => { g.fillRect(-7.25, 4.02, 2.5, 0.06); g.fillRect(-7.25, 4.92, 2.5, 0.06); }, C.gold, { depth: 0.3 });
+  P.draw((g) => { g.save(); g.translate(-6.0, 4.5); g.scale(0.01, -0.01); g.fillStyle = '#fff6e0'; g.font = 'bold 56px "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(I.name, 0, 0); g.restore(); });
+  if (key === 'weapon') {           // a rack of swords and two round shields
+    P.layer((g) => g.fillRect(0.4, 5.35, 3.6, 0.18), '#5e3c28', { depth: 0.5 });
+    P.layer((g) => { for (let i = 0; i < 5; i++) { const x = 0.9 + i * 0.65; g.beginPath(); g.moveTo(x - 0.11, 5.25); g.lineTo(x + 0.11, 5.25); g.lineTo(x + 0.11, 3.1); g.lineTo(x, 2.8); g.lineTo(x - 0.11, 3.1); g.closePath(); g.fill(); } }, '#cfd6dc', { rim: 0.5 });
+    P.layer((g) => { for (let i = 0; i < 5; i++) { const x = 0.9 + i * 0.65; g.fillRect(x - 0.3, 5.0, 0.6, 0.13); g.fillRect(x - 0.07, 5.13, 0.14, 0.42); } }, C.gold, { depth: 0.4 });
+    for (const [cx, col] of [[5.0, C.red], [6.8, C.teal]]) {
+      P.layer((g) => { g.beginPath(); g.arc(cx, 5.0, 0.8, 0, 7); g.fill(); }, col, { rim: 0.5 });
+      P.layer((g) => { g.beginPath(); g.arc(cx, 5.0, 0.62, 0, 7); g.lineWidth = 0.1; g.stroke(); g.beginPath(); g.arc(cx, 5.0, 0.22, 0, 7); g.fill(); }, C.gold, { depth: 0.4 });
+    }
+  } else if (key === 'food') {      // shelves of jars and loaves, a hanging string of garlic
+    P.layer((g) => { g.fillRect(0.4, 3.2, 6.8, 0.16); g.fillRect(0.4, 4.6, 6.8, 0.16); }, '#6e4428', { depth: 0.5 });
+    const jars = ['#c8503a', '#e0a040', '#7a9a4a', '#a85a78', '#e0c070', '#c8503a', '#7a9a4a'];
+    jars.forEach((col, i) => P.layer((g) => { g.beginPath(); g.roundRect ? g.roundRect(0.7 + i * 0.92, 3.36, 0.62, 0.8, 0.12) : g.rect(0.7 + i * 0.92, 3.36, 0.62, 0.8); g.fill(); }, col, { depth: 0.4 }));
+    P.layer((g) => { for (let i = 0; i < 7; i++) g.fillRect(0.72 + i * 0.92, 4.02, 0.58, 0.12); }, '#f3e6c8', { depth: 0.3 });
+    P.layer((g) => { for (let i = 0; i < 5; i++) { g.beginPath(); g.ellipse(1.1 + i * 1.3, 5.0, 0.55, 0.3, 0, 0, 7); g.fill(); } }, '#d9a35a', { depth: 0.5 });
+    P.marks('hatch', { color: '#a8703f', alpha: 0.5, size: 0.06, region: R([0.5, 4.75, 7.2, 5.3]) });
+    P.layer((g) => { g.fillRect(-0.12, 4.9, 0.05, 1.8); for (let k = 0; k < 4; k++) { g.beginPath(); g.arc(-0.1, 5.05 + k * 0.42, 0.18, 0, 7); g.fill(); } }, '#f6efe0', { depth: 0.4 });
+  } else if (key === 'stone') {     // glowing stones on shelves and a round star chart
+    P.layer((g) => { g.fillRect(0.4, 3.0, 3.8, 0.16); g.fillRect(0.4, 4.4, 3.8, 0.16); }, '#4a3a5a', { depth: 0.5 });
+    ['#e0603f', '#4f9ad0', '#8fd08a', '#b98a4a', '#f2d36a', C.lilac].forEach((col, i) => { const gem = (g) => { for (const y of [3.16, 4.56]) { const x = 0.8 + i * 0.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 0.2, y + 0.3); g.lineTo(x, y + 0.66); g.lineTo(x - 0.2, y + 0.3); g.closePath(); g.fill(); } }; P.layer(gem, col, { depth: 0.4 }); P.glow(gem); });
+    P.layer((g) => { g.beginPath(); g.arc(5.8, 4.3, 1.45, 0, 7); g.fill(); }, '#2a2f5a', { rim: 0.6 });
+    P.layer((g) => { g.beginPath(); g.arc(5.8, 4.3, 1.2, 0, 7); g.lineWidth = 0.06; g.stroke(); g.beginPath(); g.arc(5.8, 4.3, 0.7, 0, 7); g.stroke(); for (let k = 0; k < 7; k++) { const a = k * 0.9; g.fillRect(5.8 + Math.cos(a) * 1.2 - 0.03, 4.3 + Math.sin(a) * 1.2 - 0.03, 0.06, 0.06); } }, C.gold, { depth: 0.3 });
+    P.layer((g) => { for (let k = 0; k < 12; k++) { const a = k * 2.4, r = 0.2 + (k % 4) * 0.25; g.beginPath(); g.arc(5.8 + Math.cos(a) * r, 4.3 + Math.sin(a) * r, 0.06, 0, 7); g.fill(); } }, '#fff2b0', { depth: 0.2 });
+  } else {                          // bolts of cloth, a bunting garland and a round mirror
+    P.layer((g) => g.fillRect(0.4, 2.2, 4.6, 0.16), '#6e4428', { depth: 0.5 });
+    ['#c87890', '#7a8fb8', '#e0c070', '#8fb07a', '#a85a78', '#f3e6c8'].forEach((col, i) => P.layer((g) => { g.beginPath(); g.roundRect ? g.roundRect(0.6 + i * 0.72, 2.36, 0.6, 2.1, 0.2) : g.rect(0.6 + i * 0.72, 2.36, 0.6, 2.1); g.fill(); }, col, { depth: 0.5 }));
+    P.marks('stripe', { color: '#ffffff', alpha: 0.25, size: 0.04, angle: 1.57, region: R([0.6, 2.4, 4.9, 4.4]) });
+    const cols = ['#c87890', '#e0c070', '#7a8fb8'];
+    cols.forEach((col, c) => P.layer((g) => { for (let i = c; i < 15; i += 3) { const x = 0.3 + i * 0.5; g.beginPath(); g.moveTo(x, 6.4); g.lineTo(x + 0.44, 6.4); g.lineTo(x + 0.22, 5.85); g.closePath(); g.fill(); } }, col, { depth: 0.3 }));
+    P.layer((g) => { g.beginPath(); g.ellipse(6.4, 4.0, 0.85, 1.15, 0, 0, 7); g.fill(); }, C.gold, { rim: 0.5 });
+    P.layer((g) => { g.beginPath(); g.ellipse(6.4, 4.0, 0.68, 0.96, 0, 0, 7); g.fill(); }, '#cfe4ee', { depth: 0.3 });
+    P.layer((g) => { g.beginPath(); g.ellipse(6.15, 4.35, 0.12, 0.4, 0.4, 0, 7); g.fill(); }, '#ffffff', { depth: 0.2 });
+  }
+  P.innerShade('#2a1a10', { alpha: 0.3, blurPx: 12 });
+};
+const shopCounter = (accent) => (P) => {
+  const { box } = P;
+  P.gradient('#8a5a34', '#6a4026'); P.felt(0.3);
+  P.layer((g) => { const n = Math.max(1, Math.round(box.w / 1.4)); for (let i = 0; i < n; i++) g.fillRect(box.x0 + i * box.w / n + 0.12, 0.2, box.w / n - 0.24, box.h - 0.5); }, '#9a6a40', { depth: 0.6 });
+  P.layer((g) => g.fillRect(box.x0 - 0.1, box.y1 - 0.3, box.w + 0.2, 0.3), accent, { depth: 0.5 });
+  P.innerShade('#1e1008', { alpha: 0.35, blurPx: 8 });
+};
+// the goods and the work corner of each trade: [art, paint, x, z (from the room's centre), solid radius]
+const flat = (col, fn, o = {}) => (P) => { P.gradient(P2.shade(col, 0.08), P2.shade(col, -0.1)); P.felt(0.3); fn && fn(P); P.innerShade(o.shade || '#1e1010', { alpha: 0.3, blurPx: 6 }); };
+const SHOP_PROPS = {
+  weapon: [
+    // the forge: a stone furnace with the fire glowing in its mouth and a chimney
+    [P2.fromDrawing((g) => { D.rect(g, -1.6, 0, 3.2, 2.8, 0.15); D.rect(g, -0.6, 2.7, 1.2, 3.0); }, { w: 3.4, h: 5.8, name: 'forge' }), (P) => {
+      P.fill('#8a7e78'); P.felt(0.3); P.marks('brick', { color: '#5e5450', alpha: 0.6, size: 0.06 });
+      const mouth = (g) => { g.beginPath(); g.moveTo(-0.9, 0.4); g.lineTo(0.9, 0.4); g.lineTo(0.9, 1.4); g.arc(0, 1.4, 0.9, 0, Math.PI); g.closePath(); g.fill(); };
+      P.layer(mouth, '#2a1a18', { depth: 0.6 });
+      const fire = (g) => { g.beginPath(); g.moveTo(-0.6, 0.45); g.quadraticCurveTo(-0.5, 1.2, -0.15, 1.5); g.quadraticCurveTo(0, 1.0, 0.2, 1.7); g.quadraticCurveTo(0.55, 1.1, 0.6, 0.45); g.closePath(); g.fill(); };
+      P.layer(fire, '#f2a04a', { depth: 0.3 }); P.glow(fire);
+      P.innerShade('#1a0e0c', { alpha: 0.35, blurPx: 8 });
+    }, 5.6, -3.6, 1.8, 'lamp'],
+    // the anvil
+    [P2.fromDrawing((g) => { D.poly(g, [[-0.5, 0], [0.5, 0], [0.3, 0.6], [0.25, 0.9], [-0.25, 0.9], [-0.3, 0.6]]); D.poly(g, [[-1.1, 0.9], [0.9, 0.9], [1.0, 1.3], [-0.6, 1.3], [-1.3, 1.15]]); }, { w: 2.6, h: 1.4, name: 'anvil' }), flat('#4a4a54', (P) => P.layer((g) => g.fillRect(-0.6, 1.2, 1.5, 0.08), '#9a9aa8', { depth: 0.3 })), 3.0, -1.6, 0.9],
+    // an armour stand: a post with a helmet and a breastplate
+    [P2.fromDrawing((g) => { D.rect(g, -0.08, 0, 0.16, 3.2); D.rect(g, -0.6, 0, 1.2, 0.18); D.poly(g, [[-0.75, 1.5], [0.75, 1.5], [0.85, 2.7], [0.45, 3.0], [-0.45, 3.0], [-0.85, 2.7]]); D.ell(g, 0, 3.45, 0.48, 0.45); }, { w: 2, h: 4.0, name: 'armour' }), (P) => {
+      woodPaint('#7a5236', { planks: 1, vertical: true })(P);
+      P.layer((g) => { g.beginPath(); g.moveTo(-0.75, 1.5); g.lineTo(0.75, 1.5); g.lineTo(0.85, 2.7); g.lineTo(0.45, 3.0); g.lineTo(-0.45, 3.0); g.lineTo(-0.85, 2.7); g.closePath(); g.fill(); g.beginPath(); g.ellipse(0, 3.45, 0.48, 0.45, 0, 0, 7); g.fill(); }, '#b8c0c8', { rim: 0.5 });
+      P.layer((g) => { g.fillRect(-0.05, 1.6, 0.1, 1.3); g.fillRect(-0.48, 3.3, 0.96, 0.1); }, '#6a7078', { depth: 0.3 });
+      P.marks('rivet', { color: '#5a6068', alpha: 0.7, size: 0.05, region: R([-0.8, 1.5, 0.8, 3.0]) });
+    }, -5.6, 2.4, 0.8],
+    // a barrel full of swords
+    [P2.fromDrawing((g) => { D.rect(g, -0.7, 0, 1.4, 1.5, 0.2); for (let k = 0; k < 4; k++) D.rect(g, -0.5 + k * 0.32, 1.4, 0.1, 1.3 - (k % 2) * 0.3); }, { w: 1.6, h: 2.9, name: 'swordbarrel' }), (P) => {
+      woodPaint('#8a5a34', { planks: 4, vertical: true })(P);
+      P.layer((g) => { g.fillRect(-0.72, 0.25, 1.44, 0.12); g.fillRect(-0.72, 1.15, 1.44, 0.12); }, '#4a3a34', { depth: 0.4 });
+      P.layer((g) => { for (let k = 0; k < 4; k++) g.fillRect(-0.5 + k * 0.32, 1.5, 0.1, 1.2 - (k % 2) * 0.3); }, '#cfd6dc', { depth: 0.4 });
+      P.layer((g) => { for (let k = 0; k < 4; k++) g.fillRect(-0.58 + k * 0.32, 1.5, 0.26, 0.08); }, C.gold, { depth: 0.3 });
+    }, -3.4, 3.4, 0.8],
+  ],
+  food: [
+    // the bread oven: a brick dome, the fire inside
+    [P2.fromDrawing((g) => { D.rect(g, -1.7, 0, 3.4, 1.6, 0.1); D.ell(g, 0, 1.6, 1.6, 1.4); D.rect(g, 0.6, 2.4, 0.6, 1.6); }, { w: 3.6, h: 4.2, name: 'oven' }), (P) => {
+      P.fill('#b8705a'); P.felt(0.3); P.marks('brick', { color: '#8a4a3a', alpha: 0.6, size: 0.06 });
+      const mouth = (g) => { g.beginPath(); g.moveTo(-0.8, 1.2); g.lineTo(0.8, 1.2); g.lineTo(0.8, 1.7); g.arc(0, 1.7, 0.8, 0, Math.PI); g.closePath(); g.fill(); };
+      P.layer(mouth, '#2a1a18', { depth: 0.6 });
+      const fire = (g) => { g.beginPath(); g.ellipse(0, 1.45, 0.55, 0.25, 0, 0, 7); g.fill(); };
+      P.layer(fire, '#f2a04a', { depth: 0.3 }); P.glow(fire);
+      P.layer((g) => { g.beginPath(); g.ellipse(-0.25, 1.75, 0.3, 0.14, 0, 0, 7); g.fill(); }, '#d9a35a', { depth: 0.3 });
+      P.innerShade('#1a0e0c', { alpha: 0.35, blurPx: 8 });
+    }, 5.4, -3.4, 1.8, 'lamp'],
+    // the prep table: a cutting board, carrots and a knife
+    [P2.fromDrawing((g) => { D.rect(g, -1.5, 1.0, 3.0, 0.3); D.rect(g, -1.3, 0, 0.2, 1.0); D.rect(g, 1.1, 0, 0.2, 1.0); D.rect(g, -1.1, 1.3, 1.4, 0.18, 0.05); for (let k = 0; k < 3; k++) D.poly(g, [[0.5 + k * 0.28, 1.3], [0.66 + k * 0.28, 1.3], [0.58 + k * 0.28, 1.95]]); }, { w: 3.2, h: 2.1, name: 'preptable' }), (P) => {
+      woodPaint('#8a5a34', { planks: 2 })(P);
+      P.layer((g) => g.fillRect(-1.1, 1.3, 1.4, 0.18), '#d9b07a', { depth: 0.4 });
+      P.layer((g) => { for (let k = 0; k < 3; k++) { g.beginPath(); g.moveTo(0.5 + k * 0.28, 1.3); g.lineTo(0.66 + k * 0.28, 1.3); g.lineTo(0.58 + k * 0.28, 1.95); g.closePath(); g.fill(); } }, '#e07a30', { depth: 0.4 });
+    }, 2.0, -2.0, 1.4],
+    // crates of apples and carrots, and a basket of loaves in front
+    [P2.fromDrawing((g) => { D.rect(g, -1.3, 0, 2.6, 1.1); for (let k = 0; k < 6; k++) D.ell(g, -1.05 + k * 0.42, 1.15, 0.22, 0.2); }, { w: 2.8, h: 1.5, name: 'applecrate' }), (P) => {
+      woodPaint('#a8703f', { planks: 3 })(P);
+      P.layer((g) => { for (let k = 0; k < 6; k++) { g.beginPath(); g.arc(-1.05 + k * 0.42, 1.15, 0.21, 0, 7); g.fill(); } }, '#c8453a', { depth: 0.5 });
+      P.layer((g) => { for (let k = 0; k < 6; k++) { g.beginPath(); g.ellipse(-1.12 + k * 0.42, 1.24, 0.06, 0.04, 0, 0, 7); g.fill(); } }, '#fff0d8', { depth: 0.2 });
+    }, -5.4, 2.4, 1.2],
+    [P2.fromDrawing((g) => { D.poly(g, [[-0.9, 0], [0.9, 0], [1.1, 0.7], [-1.1, 0.7]]); D.ell(g, -0.4, 0.85, 0.45, 0.3); D.ell(g, 0.35, 0.9, 0.5, 0.32); }, { w: 2.4, h: 1.4, name: 'loaves' }), (P) => {
+      P.fill('#b58a4a'); P.marks('hatch', { color: '#8a6230', alpha: 0.6, size: 0.06, angle: 0.6 }); P.marks('hatch', { color: '#8a6230', alpha: 0.6, size: 0.06, angle: -0.6 });
+      P.layer((g) => { g.beginPath(); g.ellipse(-0.4, 0.85, 0.45, 0.3, 0, 0, 7); g.ellipse(0.35, 0.9, 0.5, 0.32, 0, 0, 7); g.fill(); }, '#d9a35a', { depth: 0.5 });
+    }, -2.8, 3.4, 0.9],
+  ],
+  stone: [
+    // the grinding wheel: a stone disc on a wooden frame with a crank
+    [P2.fromDrawing((g) => { D.rect(g, -1.4, 0, 0.2, 1.6); D.rect(g, 1.2, 0, 0.2, 1.6); D.rect(g, -1.5, 1.3, 3.0, 0.25); D.ell(g, 0, 2.3, 1.05, 1.05); D.rect(g, 1.0, 2.2, 0.8, 0.12); D.rect(g, 1.7, 2.2, 0.12, 0.6); }, { w: 3.6, h: 3.5, name: 'grinder' }), (P) => {
+      woodPaint('#7a5236', { planks: 1 })(P);
+      P.layer((g) => { g.beginPath(); g.arc(0, 2.3, 1.05, 0, 7); g.fill(); }, '#9a96a8', { rim: 0.5 });
+      P.layer((g) => { for (let k = 0; k < 8; k++) { g.save(); g.translate(0, 2.3); g.rotate(k * 0.785); g.fillRect(0.2, -0.03, 0.75, 0.06); g.restore(); } g.beginPath(); g.arc(0, 2.3, 0.2, 0, 7); g.fill(); }, '#6a6678', { depth: 0.3 });
+      const sp = (g) => { for (let k = 0; k < 5; k++) { g.beginPath(); g.arc(-1.1 + k * 0.15, 2.4 + k * 0.12, 0.05, 0, 7); g.fill(); } };
+      P.layer(sp, '#bfe4ff', { depth: 0.2 }); P.glow(sp);
+    }, 5.2, -4.4, 1.6, 'lamp'],
+    // two glass display pedestals with glowing stones on top
+    ...[[C.lilac, -5.6, 2.2], ['#4f9ad0', -3.2, 3.2]].map(([col, x, z]) => [P2.fromDrawing((g) => { D.rect(g, -0.55, 0, 1.1, 1.6); D.rect(g, -0.7, 1.6, 1.4, 0.15); D.poly(g, [[0, 1.72], [0.5, 2.3], [0, 3.3], [-0.5, 2.3]]); }, { w: 1.6, h: 3.4, name: 'pedestal' + x }), (P) => {
+      P.fill('#8a7aa8'); P.felt(0.3); P.marks('stripe', { color: '#5e4e7a', alpha: 0.5, size: 0.06 });
+      P.layer((g) => g.fillRect(-0.7, 1.6, 1.4, 0.15), C.gold, { depth: 0.4 });
+      const gem = (g) => { g.beginPath(); g.moveTo(0, 1.72); g.lineTo(0.5, 2.3); g.lineTo(0, 3.3); g.lineTo(-0.5, 2.3); g.closePath(); g.fill(); };
+      P.layer(gem, col, { rim: 0.4 }); P.glow(gem);
+      P.innerShade('#2a1a3a', { alpha: 0.25, blurPx: 6 });
+    }, x, z, 0.8]),
+  ],
+  tailor: [
+    // the cutting table: a length of cloth, a paper pattern and big scissors
+    [P2.fromDrawing((g) => { D.rect(g, -1.8, 1.0, 3.6, 0.32); D.rect(g, -1.6, 0, 0.2, 1.0); D.rect(g, 1.4, 0, 0.2, 1.0); D.rect(g, -1.6, 1.3, 2.4, 0.16); D.rect(g, -1.2, 1.32, 0.12, 0.7); }, { w: 3.8, h: 2.2, name: 'cuttable' }), (P) => {
+      woodPaint('#a8703f', { planks: 2 })(P);
+      P.layer((g) => g.fillRect(-1.6, 1.3, 2.4, 0.16), '#c87890', { depth: 0.4 });
+      P.layer((g) => { g.save(); g.translate(1.1, 1.5); g.rotate(0.5); g.fillRect(-0.04, -0.4, 0.08, 0.8); g.restore(); g.beginPath(); g.arc(0.85, 1.25, 0.1, 0, 7); g.arc(1.15, 1.2, 0.1, 0, 7); g.fill(); }, '#b8c0c8', { depth: 0.3 });
+      P.layer((g) => g.fillRect(-1.2, 1.32, 0.12, 0.7), '#e0c070', { depth: 0.3 });
+    }, 4.6, -2.6, 1.6],
+    // a spinning wheel by the back wall
+    [P2.fromDrawing((g) => { D.ell(g, -0.3, 1.6, 0.95, 0.95); D.rect(g, -1.2, 0, 2.4, 0.2); D.rect(g, 0.7, 0, 0.15, 2.0); D.rect(g, -0.35, 0, 0.12, 1.6); }, { w: 2.6, h: 2.7, name: 'spinwheel' }), (P) => {
+      woodPaint('#8a5a34', { planks: 1 })(P);
+      P.layer((g) => { g.beginPath(); g.arc(-0.3, 1.6, 0.95, 0, 7); g.lineWidth = 0.14; g.stroke(); for (let k = 0; k < 6; k++) { g.save(); g.translate(-0.3, 1.6); g.rotate(k * 1.047); g.fillRect(0, -0.03, 0.9, 0.06); g.restore(); } }, '#6e4428', { depth: 0.4 });
+      P.layer((g) => { g.beginPath(); g.ellipse(0.78, 2.0, 0.16, 0.24, 0, 0, 7); g.fill(); }, '#f3e6c8', { depth: 0.3 });
+    }, 6.2, -4.9, 1.1],
+    // two dress forms wearing the shop's work
+    ...[['#7a8fb8', '#f3e6c8', -5.6, 2.2], ['#c87890', '#e0c070', -3.2, 3.2]].map(([dress, trim, x, z]) => [P2.fromDrawing((g) => { D.rect(g, -0.06, 0, 0.12, 1.2); D.rect(g, -0.5, 0, 1.0, 0.12); D.poly(g, [[-0.75, 1.0], [0.75, 1.0], [0.4, 2.2], [0.5, 2.9], [0.25, 3.2], [-0.25, 3.2], [-0.5, 2.9], [-0.4, 2.2]]); D.ell(g, 0, 3.35, 0.12, 0.15); }, { w: 1.7, h: 3.6, name: 'dressform' + x }), (P) => {
+      woodPaint('#7a5236', { planks: 1, vertical: true })(P);
+      P.layer((g) => { g.beginPath(); g.moveTo(-0.75, 1.0); g.lineTo(0.75, 1.0); g.lineTo(0.4, 2.2); g.lineTo(0.5, 2.9); g.lineTo(0.25, 3.2); g.lineTo(-0.25, 3.2); g.lineTo(-0.5, 2.9); g.lineTo(-0.4, 2.2); g.closePath(); g.fill(); }, dress, { rim: 0.5 });
+      P.layer((g) => { g.fillRect(-0.72, 1.05, 1.44, 0.14); g.fillRect(-0.42, 2.15, 0.84, 0.1); }, trim, { depth: 0.3 });
+      P.marks('scallop', { color: P2.shade(dress, -0.2), alpha: 0.5, size: 0.06, region: R([-0.7, 1.2, 0.7, 2.1]) });
+    }, x, z, 0.8]),
+  ],
+};
+const SHOP_WORK = {
+  weapon: [5.3, -1.1, 3.8, '使用熔爐（製作）'],
+  food: [5.2, -1.0, 3.4, '使用麵包窯（製作）'],
+  stone: [5.2, -1.9, 3.4, '使用研磨輪（研磨魔石）'],
+  tailor: [4.6, -0.3, 2.8, '使用裁布桌（裁剪服裝）'],
+};
+function buildShops(homes) {
+  const o = { level: true, res: 1.2 };
+  for (const [key, Rm] of Object.entries(SHOPR)) {
+    const I = SHOP_INFO[key], X0 = Rm.x, Z0 = Rm.z, back = Z0 - Rm.d / 2 + 0.7;
+    // outside: the sign by the house's door, and the door takes her in
+    { const [hx, hz, hyaw, ho] = homes[I.home];
+      if (!(roadDist(hx, hz) > 2.6 + ho.w * 0.3 && laneDist(hx, hz) > 2.2)) console.warn(`shop ${key}: house ${I.home} is not built (too near the road or lane)`);
+      const dx = hx + Math.sin(hyaw) * 1.4, dz = hz + Math.cos(hyaw) * 1.4;
+      const sx = hx + (ho.w / 2 + 1.1) * Math.cos(hyaw) + Math.sin(hyaw) * 1.1, sz = hz - (ho.w / 2 + 1.1) * Math.sin(hyaw) + Math.cos(hyaw) * 1.1;
+      popup(...shopSign(key), { x: sx, z: sz, yaw: hyaw }); walk.solid(sx, sz, 0.4); mark(sx, sz, 1.4);
+      mark(dx, dz + 2, 3); mark(dx, dz + 6.5, 3.5);   // nothing tall on the doorstep or between it and the camera
+      INTER.push({ kind: 'door', to: 'shop-' + key, shop: key, x: dx, z: dz, y: ho.wallH + ho.roofH + 0.8, r: 2.6, label: '進入 ' + I.name });
+      H.spots['shopDoor_' + key] = [dx, dz + 1.2]; }
+    // inside: the walls
+    popup(P2.shape.rect(Rm.w, 7.4), shopWall(key), { ...o, x: X0, z: back, yaw: 0 });
+    popup(P2.shape.rect(Rm.d - 1.2, 5.2), sideWallPaint, { ...o, x: X0 - Rm.w / 2 + 0.35, z: Z0 + 0.2, yaw: Math.PI / 2 });
+    popup(P2.shape.rect(Rm.d - 1.2, 5.2), sideWallPaint, { ...o, x: X0 + Rm.w / 2 - 0.35, z: Z0 + 0.2, yaw: -Math.PI / 2 });
+    // the counter, and the shopkeeper behind it (she / he breathes, barely)
+    const cx = X0 - 3.5, cz = Z0 - 2.2;
+    const counter = prismFold([[-3.0, 0], [3.0, 0], [3.0, -1.4], [-3.0, -1.4]], { h: 1.6, roof: 'flat', paper: H.paper, seed: 1101 + Math.round(X0), print: { pxPerUnit: 48, effects: 1 }, paints: { wall: shopCounter(I.col), roof: counterTop } });
+    popup(null, null, { node: counter, height: 1.6, x: cx, z: cz, level: true });
+    walk.block((x, z) => Math.abs(x - cx) < 3.5 && z < cz + 0.5 && z > cz - 2.1);
+    const nc = imageCard(SHOPIMG[key], { height: I.h, paper: H.paper, back: 'kraft', rim: 0.04, thickness: 0.06, contact: 0.15 });
+    const ng = new H.THREE.Group(); ng.add(nc);
+    popup(null, null, { node: ng, height: I.h, x: cx - 0.3, z: cz - 2.4, level: true });
+    const ph = X0 * 0.37; H.onStep((t) => { nc.rotation.z = Math.sin(t * 1.2 + ph) * 0.012; });
+    INTER.push({ kind: 'npc', id: 'shop_' + key, shop: key, x: cx - 0.3, z: cz + 1.4, y: I.h + 1.1, r: 2.8, label: `和${I.name}的店員說話` });
+    // the goods and the work corner
+    for (const [pts, paint, px, pz, solid, lamp] of SHOP_PROPS[key]) {
+      card(pts, paint, { x: X0 + px, z: Z0 + pz });
+      if (solid) walk.solid(X0 + px, Z0 + pz + 0.3, solid);
+      if (lamp) H.lamp(X0 + px, 1.2, Z0 + pz + 1.0, 1.0, 8);
+    }
+    const [wx, wz, y, label] = SHOP_WORK[key];
+    INTER.push({ kind: 'craft', shop: key, x: X0 + wx, z: Z0 + wz, y, r: 2.2, label });
+    popup(...K.lantern(), { x: X0 + 0.6, z: back + 0.8, scale: 1.0, level: true, yaw: 0 }); H.lamp(X0 + 0.6, 3.4, back + 1.2, 0.8, 9);
+    bushStack(X0 + Rm.w / 2 - 1.4, Z0 + Rm.d / 2 - 1.8, { scale: 0.45 });
+    INTER.push({ kind: 'door', to: 'town-shop-' + key, shop: key, x: X0, z: Z0 + Rm.d / 2 - 1.2, y: 1.8, r: 2.4, label: '離開 ' + I.name });
+    H.spots['shop_' + key] = [X0, Z0 + 3];
+  }
+}
+
 // ---- the west: 迷夢森林 (the dream bear), 甲蟲平原 (the beetle king and its brood), 紫晶礦坑 (the thunder spider queen) ----
 const westSign = (title, warn, col) => [[[-0.14, 0], [0.14, 0], [0.14, 2.2], [2.0, 2.2], [2.5, 2.95], [2.0, 3.7], [-1.7, 3.7], [-1.7, 2.2], [-0.14, 2.2]], (P) => {
   woodPaint('#7a5236', { planks: 1, vertical: true })(P);
@@ -825,22 +1040,62 @@ function buildWest() {
 }
 
 // ---- the east meadow (月光草原): moon herbs to gather, a windmill, slimes; the old wind shrine in the west woods ----
+// 與物品圖示共用月露薄荷的葉序及花穗輪廓。
+const mintPoint = ([x, y]) => [(x - 24) / 32, (45.2 - y) / 29];
+const mintLeaf = ([x,y,a,k]) => {
+  const c = Math.cos(a * Math.PI / 180), s = Math.sin(a * Math.PI / 180);
+  return MINT_LEAF.map(([u,v]) => mintPoint([x+k*(u*c-v*s), y+k*(u*s+v*c)]));
+};
+const mintLeafShapes = MINT_LEAVES.map(mintLeaf);
+const mintFlowerDots = MINT_FLOWERS.flatMap(([x,y,k]) => Array.from({length: 5}, (_,i) => {
+  const a = i * Math.PI * 2 / 5;
+  return [...mintPoint([x+Math.cos(a)*2*k,y+Math.sin(a)*2*k]), k * .07];
+}));
+const mintPetals = (g) => {
+  for (const [x,y,r] of mintFlowerDots) { g.beginPath(); g.arc(x,y,r,0,Math.PI*2); g.fill(); }
+};
+const mintStem = (g) => {
+  g.beginPath();
+  MINT_STEMS.forEach((xy,i) => { const [x,y] = mintPoint(xy); if (i) g.lineTo(x,y); else g.moveTo(x,y); });
+  for (const flower of MINT_FLOWERS) {
+    g.moveTo(...mintPoint([26, 12]));
+    g.lineTo(...mintPoint(flower));
+  }
+  g.lineCap = 'round'; g.lineWidth = .095; g.stroke();
+};
+const mintOutline = (g) => {
+  mintStem(g);
+  for (const leaf of mintLeafShapes) D.poly(g, leaf);
+  mintPetals(g);
+};
 const herbPaint = (P) => {
-  const { box, r } = P;
-  P.fill('#5f7f50'); P.felt(0.3);
-  P.layer((g) => { for (let i = 0; i < 5; i++) { g.save(); g.translate(box.x0 + box.w * (0.15 + i * 0.17), 0); g.rotate((r() - 0.5) * 0.4); g.beginPath(); g.ellipse(0, box.h * 0.3, 0.09, box.h * 0.32, 0, 0, 7); g.fill(); g.restore(); } }, '#7f9a5a', { depth: 0.5 });
-  const petals = (g) => { for (const [fx, fy] of [[-0.35, 0.78], [0.05, 0.92], [0.4, 0.74]]) for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; g.beginPath(); g.ellipse(fx + Math.cos(a) * 0.13, box.h * fy + Math.sin(a) * 0.13, 0.11, 0.07, a, 0, 7); g.fill(); } };
-  P.layer(petals, '#cfe6ff', { depth: 0.5 }); P.glow(petals);
-  P.layer((g) => { for (const [fx, fy] of [[-0.35, 0.78], [0.05, 0.92], [0.4, 0.74]]) { g.beginPath(); g.arc(fx, box.h * fy, 0.06, 0, 7); g.fill(); } }, C.gold, { depth: 0.3 });
-  P.innerShade('#1e2a14', { alpha: 0.3, blurPx: 6 });
+  P.fill('#497756'); P.felt(.20);
+  P.layer(mintStem, '#688c60', { depth: .15 });
+  mintLeafShapes.forEach((leaf,i) => {
+    P.layer((g) => D.poly(g,leaf), i % 2 ? '#6eaa98' : '#91b980', { depth: .25 });
+    const [x,y] = leaf[0], [tx,ty] = leaf[10];
+    P.layer((g) => { g.beginPath(); g.moveTo(x,y); g.lineTo(tx,ty); g.lineWidth = .014; g.stroke(); }, '#d6e1aa', { depth: .1 });
+  });
+  P.layer(mintPetals, '#eee3fa', { depth: .2 });
+  P.layer((g) => { for (const f of MINT_FLOWERS) { const [x,y] = mintPoint(f); g.beginPath(); g.arc(x,y,.026,0,Math.PI*2); g.fill(); } }, '#f5dfaf', { depth: .1 });
+  P.glow((g) => {
+    g.globalAlpha = .24;
+    for (const leaf of mintLeafShapes) {
+      const [x,y] = leaf[5];
+      g.beginPath(); g.ellipse(x,y,.021,.03,0,0,Math.PI*2); g.fill();
+    }
+  });
 };
 function buildMeadow() {
   rnd = P2.rng(808);
+  const mintShape = P2.fromDrawing(mintOutline, { w: 1.65, h: 1.65, res: 130, simplify: .65, name: 'moondew-mint' });
   for (const [x, z] of [[27, -15], [31, -8], [36, -16], [39, -9], [29, -11.5], [35, -5.5]]) {
-    const pts = P2.shape.mound(rnd, { w: 1.4, h: 1.25, lobes: 3, depth: 0.2 });
-    const h = popup(pts, herbPaint, { x, z, scale: 1.1, sway: 0.5 }); H.glowing(h.group); h.group.traverse((m) => m.userData.setGlow?.(0.9));
+    const mint = makeCard(mintShape, { ...H.cardOpts(x, z, 1, null, 2), paint: herbPaint, back: 'mirror',
+      edgeWidth: .022, thickness: .04, glowColor: '#dbf9e8', effects: 1 });
+    const h = popup(null, null, { node: mint, height: 1.6, x, z, yaw: 0, level: true, sway: .22, sight: false });
+    H.glowing(h.group);
     const i = GATHER.herbs.length; GATHER.herbs.push(h); mark(x, z, 1.4);
-    INTER.push({ kind: 'herb', i, x, z, y: 2.0, r: 1.9, label: '採集 月光草' });
+    INTER.push({ kind: 'herb', i, x, z, y: 2.0, r: 1.9, label: '採集 月露薄荷' });
   }
   H.spots.meadow = [33, -10];
   group(25, -20, ['bush', 'flowers', 'slime', 'rock'], 1); mark(25, -20, 3);
@@ -951,7 +1206,7 @@ function buildWorld() {
   // the houses round the plaza (by hand: the frame's landmarks), each turned toward the plaza and the camera
   const homes = [
     [PL.x - 11, PL.z - 6, 0.35, { w: 5.6, d: 4.4, wallH: 3.9, roofH: 2.8, roof: C.teal, accent: C.red, seed: 71 }],
-    [PL.x - 3.5, PL.z - 13, 0.08, { w: 6.4, d: 4.6, wallH: 4.6, roofH: 3.2, roof: C.red, accent: C.teal, plaster: C.plasterB, seed: 73 }],   // the guild hall
+    [PL.x - 3.5, PL.z - 13, 0.08, { w: 6.4, d: 4.6, wallH: 4.6, roofH: 3.2, roof: C.red, accent: C.teal, plaster: C.plasterB, seed: 73 }],   // 民宅
     [PL.x + 5.5, PL.z - 12.5, -0.18, { w: 4.6, d: 3.8, wallH: 3.4, roofH: 2.5, roof: C.plum, accent: C.gold, seed: 75 }],
     [PL.x + 12.5, PL.z - 5.5, -0.5, { w: 5.0, d: 4.0, wallH: 3.6, roofH: 2.6, roof: C.indigo, accent: C.red, seed: 77 }],
     [PL.x - 14, PL.z + 4.5, 0.55, { w: 4.4, d: 3.6, wallH: 3.2, roofH: 2.4, roof: C.red, accent: C.indigo, plaster: C.plasterB, seed: 79 }],
@@ -970,14 +1225,16 @@ function buildWorld() {
     [-34, laneZ(-34) - 6, 0.15, { w: 4.6, d: 3.6, wallH: 3.3, roofH: 2.5, roof: C.red, accent: C.teal, seed: 103 }],
     [-27, laneZ(-27) + 7, 0.25, { w: 4.4, d: 3.6, wallH: 3.2, roofH: 2.4, roof: C.indigo, accent: C.plum, seed: 105 }]);
   for (const [x, z, yaw, o] of homes) if (roadDist(x, z) > 2.6 + o.w * 0.3 && laneDist(x, z) > 2.2) house(x, z, yaw, o);
-  // the adventurers' guild: the big red hall behind the plaza; a sign by its door, and the door takes her inside
+  // 廣場東北方紅屋頂公會，門和招牌以同一棟房屋座標定位。
   {
-    const [gx, gz, gyaw, go] = homes[1];
-    const dx = gx + Math.sin(gyaw) * 1.4, dz = gz + Math.cos(gyaw) * 1.4;
+    const [gx, gz, gyaw, go] = homes[7];
+    const doorDepth = go.d / 2 + .25;
+    const dx = gx + Math.sin(gyaw) * doorDepth, dz = gz + Math.cos(gyaw) * doorDepth;
+    H.spots.guildHouse = [gx, gz];
     const sx = gx - (go.w / 2 + 1.2) * Math.cos(gyaw) + Math.sin(gyaw) * 1.2, sz = gz + (go.w / 2 + 1.2) * Math.sin(gyaw) + Math.cos(gyaw) * 1.2;
     popup(...guildSign(), { x: sx, z: sz, yaw: gyaw }); walk.solid(sx, sz, 0.4); mark(sx, sz, 1.4);
     INTER.push({ kind: 'door', to: 'room', x: dx, z: dz, y: go.wallH + go.roofH + 0.8, r: 2.6, label: '進入 冒險者公會' });
-    H.spots.guildDoor = [dx, dz + 1.2];
+    H.spots.guildDoor = [dx + Math.sin(gyaw), dz + Math.cos(gyaw)];
   }
   // the inn 綿羊亭: the house at the lower left of the plaza, open all day and night; its sign by the door
   {
@@ -992,6 +1249,7 @@ function buildWorld() {
   buildRoom();
   buildInn();
   buildInn2();
+  buildShops(homes);
   buildWest();
   buildMeadow();
   // the mage tower behind the plaza to the left: a 10-sided prism with a cone roof and a crystal finial
@@ -1003,13 +1261,12 @@ function buildWorld() {
     H.glowing(th.group); walk.solid(tx, tz, 2.8); mark(tx, tz, 3.6); H.spots.tower = [tx, tz];
     bushStack(tx + 3.2, tz + 2.2, { scale: 0.8 }); group(tx - 3, tz + 3, ['crystals', 'rock', 'slime'], 0.8);
   }
-  // market stalls on the plaza rim, the quest board and banners by the road
+  // the quest board and banners by the road (the market stalls moved into the four shops: buildShops)
   {
-    const S = [[-2.05, C.red, 'weapon'], [-1.35, C.teal, 'stone'], [-0.65, C.plum, 'food']];
-    for (const [a, awn, kind] of S) { const x = PL.x + Math.cos(a) * (PL.r - 1.6), z = PL.z + Math.sin(a) * (PL.r - 1.6); const sh = popup(...stall(awn, kind), { x, z, yaw: -(a + Math.PI / 2) * 0.35 }); H.glowing(sh.group); walk.solid(x, z, 1.3); INTER.push({ kind: 'shop', type: kind, x, z, y: 4.3, r: 3.6 }); H.spots['stall_' + kind] = [x, z]; }
-    // the investigation quest's clues round the plaza (prompts appear only while that quest is active)
+    // the investigation quest's clues round the plaza (prompts appear only while that quest is active); the second clue
+    // keeps its old id 'awning' so a quest already in progress in an old save still finds it, now at the fountain's crystal
     INTER.push({ kind: 'clue', id: 'circle', x: PL.x + 0.5, z: PL.z + 3.6, y: 1.5, r: 2.2, label: '調查 地上的魔法陣' },
-      { kind: 'clue', id: 'awning', x: PL.x - 3.2, z: PL.z - 3.6, y: 4.6, r: 2.4, label: '調查 攤位的遮棚' },
+      { kind: 'clue', id: 'awning', x: PL.x - 3.2, z: PL.z - 3.6, y: 4.6, r: 2.4, label: '調查 噴水池的水晶' },
       { kind: 'clue', id: 'lamp', x: PL.x + Math.cos(0.15) * (PL.r + 0.4), z: PL.z + Math.sin(0.15) * (PL.r + 0.4) + 1.2, y: 4.4, r: 2.2, label: '調查 廣場的路燈' });
     // the wind spirits (小型風精靈): playful monsters that drift round the plaza
     for (const [a, rr] of [[0.9, 4.6], [3.6, 5.2]]) spirit(PL.x + Math.cos(a) * rr, PL.z + Math.sin(a) * rr);
@@ -1051,7 +1308,7 @@ function buildWorld() {
   const kindsFor = (n) => { const out = []; n = Math.min(n, [...new Set(DRESS)].filter((k) => (used[k] || 0) < (CAP[k] ?? Infinity)).length); while (out.length < n) { const k = DRESS[Math.floor(rnd() * DRESS.length)]; if (!out.includes(k) && (used[k] || 0) < (CAP[k] ?? Infinity)) { out.push(k); used[k] = (used[k] || 0) + 1; } } return out; };
   const [hx0, hz0] = [hero.group.position.x, hero.group.position.z];
   // no tall trees between the camera and her start, nor in front of the plaza (they would hide the town's heart)
-  const corridor = (x, z) => (z > hz0 - 1 && z < hz0 + 16 && Math.abs(x - hx0) < 7 + (z - hz0) * 0.35) || (z > PL.z + 5 && z < PL.z + 20 && Math.abs(x - PL.x) < 9);
+  const corridor = (x, z) => (z > H.spots.guildDoor[1] - 3 && z < H.spots.guildDoor[1] + 18 && Math.abs(x - H.spots.guildDoor[0]) < 5) || (z > hz0 - 1 && z < hz0 + 16 && Math.abs(x - hx0) < 7 + (z - hz0) * 0.35) || (z > PL.z + 5 && z < PL.z + 20 && Math.abs(x - PL.x) < 9);
   // run(cellFn, x, z): build the cell now (the overview) or queue it (the ring past it: built after the game starts)
   const now = (f) => f();
   const fillGroups = (see, run = now) => { for (let gz = -76.5; gz <= 30; gz += 3.1) for (let gx = -181.6; gx <= 60; gx += 3.1) run(() => {
@@ -1083,6 +1340,8 @@ function buildWorld() {
   rnd = P2.rng(303);
   for (const [sx, dz, s, kind] of [[-1.05, 5.2, 1.9, 'tree'], [-0.4, 6.7, 1.7, 'bush'], [1.05, 7.2, 2.0, 'tree'], [0.35, 8.2, 1.5, 'bush']]) {
     const p = H.groundAt(sx, -1); if (!p) continue;
+    // never in front of a shop's door (the weapon shop is next to her start): it would hide her standing there
+    if ([H.spots.guildDoor, ...Object.keys(SHOPR).map((k) => H.spots['shopDoor_' + k])].some(([dx, dz0]) => { return Math.abs(p.x - dx) < 6 && p.z + dz - dz0 > -2 && p.z + dz - dz0 < 14; })) continue;
     if (kind === 'bush') bushStack(p.x, p.z + dz, { scale: s }); else popup(...K.tree(), { x: p.x, z: p.z + dz, cross: true, scale: s, sway: 0.6 });
   }
   // the ring the walk can bring into view: queued, nearest to her start first, and built a few cells per frame once
@@ -1151,7 +1410,8 @@ H.start();
 window.__town = H;   // for debugging in the console
 // the doors: she steps through into the guild hall (the camera comes closer inside) or back out to its door
 const WORLD = {
-  inside: false,                    // false (town) | 'guild' | 'inn' | 'inn2' (the 2F corridor) | 'room-small' | 'room-std' | 'room-suite'
+  zoom: { config: ZOOM, reset: () => { zoomTarget = 1; }, get scale() { return zoomScale; }, get target() { return zoomTarget; }, get distance() { return H.view.dist; } },
+  inside: false,                    // false (town) | 'guild' | 'inn' | 'inn2' (the 2F corridor) | 'room-small' | 'room-std' | 'room-suite' | 'shop-<weapon|food|stone|tailor>'
   go(to) {
     // place her on the nearest standable spot (a step towards the camera at a time), so a door never leaves her behind
     // (her whole footprint clear of every solid: a spot half inside the lost-and-found box left her unable to walk)
@@ -1163,7 +1423,8 @@ const WORLD = {
     else if (to === 'inn2') { H.view.dist = VIEW_ROOM; pc.place(...H.spots.inn2); WORLD.inside = 'inn2'; }
     else if (to.startsWith('inn2-')) { H.view.dist = VIEW_ROOM; pc.place(...H.spots.door2[to.slice(5)]); WORLD.inside = 'inn2'; }
     else if (to.startsWith('room-')) { const Rm = ROOMS2[to.slice(5)]; H.view.dist = VIEW_ROOM; pc.place(Rm.x, Rm.z + Rm.d / 2 - 2.6); WORLD.inside = to; }
-    else { H.view.dist = VIEW_TOWN; const [x, z] = to === 'town-inn' ? H.spots.innDoor : H.spots.guildDoor; pc.place(x, z); WORLD.inside = false; }
+    else if (to.startsWith('shop-')) { const Rm = SHOPR[to.slice(5)]; H.view.dist = VIEW_ROOM; pc.place(Rm.x, Rm.z + Rm.d / 2 - 2.6); WORLD.inside = to; }
+    else { H.view.dist = VIEW_TOWN; const [x, z] = to.startsWith('town-shop-') ? H.spots['shopDoor_' + to.slice(10)] : to === 'town-inn' ? H.spots.innDoor : H.spots.guildDoor; pc.place(x, z); WORLD.inside = false; }
   },
   inn: INN_PARTS,
   // pieces the game raises or lays down (dust for the cleaning quest, picked herbs, beaten monsters)
@@ -1187,20 +1448,36 @@ const WORLD = {
 // ---- 8. the camera follows her: always centred a little ahead of her (never left behind at the plaza), clamped to the
 // built town outside and to the room inside; a door or a long jump snaps it
 if (!flags.TEST) {
+  addEventListener('wheel', (e) => {
+    if (e.ctrlKey || e.target !== H.renderer.domElement || window.__shop?.mode || window.__shop?.wheel) return;
+    const hoveringUI = [...document.querySelectorAll('.pc-ui .pc-chip, .pc-ui .pc-track .t, .pc-ui .pc-spellchip, body > .hint')].some((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width && r.height && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    });
+    if (hoveringUI) return;
+    const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
+    if (!pixels) return;
+    e.preventDefault();
+    zoomTarget = Math.min(ZOOM.max, Math.max(ZOOM.min, zoomTarget * Math.exp(-pixels * ZOOM.rate)));
+  }, { passive: false });
+  const cameraRooms = { guild: [ROOM, 6], inn: [INN, 9], inn2: [INN2, 10],
+    'room-small': [ROOMS2.small, 1.5], 'room-std': [ROOMS2.std, 2.5], 'room-suite': [ROOMS2.suite, 3.5],
+    ...Object.fromEntries(Object.entries(SHOPR).map(([k, R]) => ['shop-' + k, [R, 2]])) };
   const T = new H.THREE.Vector3(), goal = new H.THREE.Vector3(); let ready = false;
   const PITCH = H.THREE.MathUtils.degToRad(47);
   H.setCameraController((time, dt, ctx) => {
     const hp = H.hero.group.position;
     goal.set(hp.x, 1.5 + hp.y * 0.5, hp.z - 2.5);
-    if (WORLD.inside) { const [R, sx] = { guild: [ROOM, 6], inn: [INN, 9], inn2: [INN2, 10], 'room-small': [ROOMS2.small, 1.5], 'room-std': [ROOMS2.std, 2.5], 'room-suite': [ROOMS2.suite, 3.5] }[WORLD.inside] || [ROOM, 6]; goal.x = Math.min(Math.max(goal.x, R.x - sx), R.x + sx); goal.z = Math.min(Math.max(goal.z, R.z - 2.5), R.z + 1.5); }
+    if (WORLD.inside) { const [R, sx] = cameraRooms[WORLD.inside] || [ROOM, 6]; goal.x = Math.min(Math.max(goal.x, R.x - sx), R.x + sx); goal.z = Math.min(Math.max(goal.z, R.z - 2.5), R.z + 1.5); }
     else { goal.x = Math.min(Math.max(goal.x, TOWN.x0 + 8), TOWN.x1 - 8); goal.z = Math.min(Math.max(goal.z, TOWN.z0 + 6), TOWN.z1 - 8); }
     if (!ready || goal.distanceTo(T) > 30) { T.copy(goal); ready = true; } else T.lerp(goal, 1 - Math.exp(-dt * 4.5));
     ctx.target.copy(T);
-    const d = H.view.dist;
+    zoomScale += (zoomTarget - zoomScale) * (1 - Math.exp(-dt * ZOOM.damping));
+    const d = H.view.dist = (WORLD.inside ? VIEW_ROOM : VIEW_TOWN) / zoomScale;
     ctx.camera.position.set(T.x, T.y + Math.sin(PITCH) * d, T.z + Math.cos(PITCH) * d); ctx.camera.lookAt(T);
     if (T.distanceTo(ctx.shadowAt) > 3) { ctx.shadowAt.copy(T); ctx.fitShadow(ctx.lights, ctx.shadowAt); }
     ctx.setFocus(hp.x, hp.y + 1.8, hp.z);
   });
 }
 initGame({ H, world: WORLD, inter: INTER, bosses: BOSSES, foes: LIFE.creatures.filter(([, b]) => b !== 'pet').map(([h, b, variant]) => ({ h, kind: b === 'float' ? 'spirit' : variant === 'baby' ? 'beetle' : 'slime', variant: variant || 'blue' })), fx: LIFE.fx, swing: HERO_SWING,
-  portraits: { erin: './assets/receptionist.png', hero: heroImg.src, rosanna: './assets/rosanna.png' } });
+  portraits: { erin: './assets/receptionist.png', hero: heroImg.src, rosanna: './assets/rosanna.png', ...Object.fromEntries(Object.entries(SHOP_INFO).map(([k, I]) => ['shop_' + k, `./assets/${I.img}.png`])) } });

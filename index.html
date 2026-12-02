@@ -15,7 +15,7 @@
      old cached copy after an update (three.js itself comes from the CDN, pinned) -->
 <script>
   (function () {
-    const v = '?v=' + Date.now(), files = ['start.js', 'scene.js', 'harness.js', 'game-ui.js', 'lib/paperkit-2d.js', 'lib/paperkit-3d.js', 'lib/paper-life.js', 'lib/paper-motion.js', 'lib/paper-sound.js', 'lib/paper-music.js'];
+    const v = '?v=' + Date.now(), files = ['start.js', 'scene.js', 'harness.js', 'game-ui.js', 'magic-fx.js', 'ground-fx.js', 'ui-art.js', 'lib/paperkit-2d.js', 'lib/paperkit-3d.js', 'lib/paper-life.js', 'lib/paper-motion.js', 'lib/paper-sound.js', 'lib/paper-music.js'];
     const imports = { three: 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js', 'papercraft/': './' };
     for (const f of files) { imports['./' + f] = './' + f + v; imports['papercraft/' + f] = './' + f + v; }
     const s = document.createElement('script'); s.type = 'importmap'; s.textContent = JSON.stringify({ imports }); document.currentScript.after(s);
@@ -23,7 +23,7 @@
 </script>
 </head>
 <body>
-<div class="hint" id="hint">WASD 走動　·　Shift 奔跑　·　左鍵 朝游標攻擊　·　1~9 快捷鍵　·　B 背包　·　C 裝備　·　Q 任務　·　E 互動</div>
+<div class="hint" id="hint">WASD 走動　·　Shift 奔跑　·　左鍵 朝游標攻擊　·　1~9 快捷鍵（選魔法後長按左鍵蓄力）　·　<span data-key-label="bag">B</span> 背包　·　<span data-key-label="gear">C</span> 裝備　·　<span data-key-label="log">Q</span> 任務　·　<span data-key-label="journal">J</span> 圖鑑　·　E 互動／拾取</div>
 <div id="loading" style="position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:#cdc9a6;font:700 22px 'Microsoft JhengHei',serif;color:#5a3a2a;letter-spacing:.2em;transition:opacity .6s">正在剪紙、摺紙中…</div>
 <script>if (location.search.includes('capture')) document.getElementById('loading').remove();
 (function w(){ if (!document.getElementById('loading')) return; if (window.__papercraft && window.__papercraft.ready) { const l = document.getElementById('loading'); l.style.opacity = 0; setTimeout(() => l.remove(), 700); } else setTimeout(w, 200); })();</script>

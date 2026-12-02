@@ -1,5 +1,7 @@
 // 開始畫面：選預設角色或上傳自己的角色圖（在瀏覽器裡去背），匯出／匯入存檔。
 // 圖片只在玩家自己的瀏覽器裡處理，存在這個瀏覽器的 IndexedDB，不會送到任何伺服器。
+import { parseSave } from './game-ui.js';
+
 const SAVE_KEY = 'papercraft-town-save-v2';
 const DEFAULT_HERO = './assets/hero.png';
 
@@ -92,7 +94,7 @@ function autoCut(px, w, h, strength) {
       for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1]) if (j >= 0 && mask[j] && !lab[j]) { lab[j] = id; q[qt++] = j; } }
     sizes.push(cnt);
   }
-  const big = Math.max(0, ...sizes);
+  const big = sizes.reduce((max, size) => Math.max(max, size), 0);
   for (let i = 0; i < n; i++) if (mask[i] && sizes[lab[i]] < big * 0.03) mask[i] = 0;
   return { mask, transparent: false };
 }
@@ -100,8 +102,11 @@ function autoCut(px, w, h, strength) {
 // ---- 去背編輯畫面 ----
 function editor(root, file) {
   return new Promise(async (done) => {
+    const source = URL.createObjectURL(file);
     let img;
-    try { img = await loadImage(URL.createObjectURL(file)); } catch (e) { alert('這個檔案打不開，請換一張 PNG 或 JPG 圖片。'); return done(null); }
+    try { img = await loadImage(source); }
+    catch { alert('這個檔案打不開，請換一張 PNG 或 JPG 圖片。'); return done(null); }
+    finally { URL.revokeObjectURL(source); }
     const MAX = 1100, k = Math.min(1, MAX / Math.max(img.width, img.height));
     const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
     const src = document.createElement('canvas'); src.width = w; src.height = h;
@@ -173,8 +178,23 @@ async function exportSave() {
 async function importSave(file) {
   const data = JSON.parse(await file.text());
   if (!data || data.game !== 'papercraft-town') throw new Error('這不是紙雕小鎮的存檔檔案');
-  if (data.save) { JSON.parse(data.save); localStorage.setItem(SAVE_KEY, data.save); }
-  if (data.hero && /^data:image\/png;base64,/.test(data.hero)) { const b = await (await fetch(data.hero)).blob(); await kvSet('hero', b); await kvSet('useCustom', !!data.useCustom); }
+  if (data.save != null) {
+    if (typeof data.save !== 'string') throw new Error('存檔進度格式不對');
+    try { parseSave(data.save); }
+    catch { throw new Error('存檔資料或版本無法辨識'); }
+  }
+  let hero = null;
+  if (data.hero != null) {
+    if (typeof data.hero !== 'string' || !/^data:image\/png;base64,/.test(data.hero)) throw new Error('角色圖片格式不對');
+    await loadImage(data.hero);
+    hero = await (await fetch(data.hero)).blob();
+  }
+  if (data.save != null) {
+    try { localStorage.setItem(SAVE_KEY, data.save); }
+    catch { throw new Error('無法寫入遊戲進度'); }
+  }
+  if (hero) await kvSet('hero', hero);
+  await kvSet('useCustom', !!hero && !!data.useCustom);
 }
 
 // ---- 開始畫面 ----
@@ -183,7 +203,7 @@ export async function runStart() {
   if (/capture|test/.test(q)) return { src: DEFAULT_HERO, custom: false };
   const style = document.createElement('style'); style.textContent = css; document.head.appendChild(style);
   const root = document.createElement('div'); root.className = 'st-root'; document.body.appendChild(root);
-  const pickFile = (accept) => new Promise((res) => { const f = document.createElement('input'); f.type = 'file'; f.accept = accept; f.onchange = () => res(f.files[0] || null); f.click(); });
+  const pickFile = (accept) => new Promise((res) => { const f = document.createElement('input'); f.type = 'file'; f.accept = accept; f.onchange = () => res(f.files[0] || null); f.oncancel = () => res(null); f.click(); });
   let heroBlob = await kvGet('hero'), useCustom = !!(await kvGet('useCustom')) && !!heroBlob, url = null, msg = '';
   return new Promise((finish) => {
     const show = () => {
@@ -206,7 +226,7 @@ export async function runStart() {
     root.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-act]'); if (!b || !root.querySelector('.st-title')) return;
       const act = b.dataset.act;
-      if (act === 'go') { root.remove(); style.remove(); finish({ src: useCustom ? URL.createObjectURL(heroBlob) : DEFAULT_HERO, custom: useCustom }); }
+      if (act === 'go') { if (url) URL.revokeObjectURL(url); root.remove(); style.remove(); finish({ src: useCustom ? URL.createObjectURL(heroBlob) : DEFAULT_HERO, custom: useCustom }); }
       else if (act === 'toggle') { useCustom = !useCustom; await kvSet('useCustom', useCustom); show(); }
       else if (act === 'upload') {
         const f = await pickFile('image/png,image/jpeg,image/webp'); if (!f) return;
@@ -218,7 +238,7 @@ export async function runStart() {
       else if (act === 'import') {
         const f = await pickFile('application/json,.json'); if (!f) return;
         if (localStorage.getItem(SAVE_KEY) && !confirm('匯入會覆蓋這個瀏覽器裡現在的進度，確定嗎？')) return;
-        try { await importSave(f); heroBlob = await kvGet('hero'); useCustom = !!(await kvGet('useCustom')) && !!heroBlob; msg = '存檔匯入完成！'; } catch (er) { msg = '匯入失敗：' + (er.message || '檔案格式不對'); }
+        try { await importSave(f); heroBlob = await kvGet('hero'); useCustom = !!(await kvGet('useCustom')) && !!heroBlob; msg = '存檔匯入完成！'; } catch (er) { msg = er instanceof SyntaxError ? '匯入失敗：檔案格式不對' : '匯入失敗：' + (er.message || '檔案格式不對'); }
         show();
       }
     });
