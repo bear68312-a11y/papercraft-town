@@ -500,6 +500,7 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
     enableSoftShadows(lights.key, { softness: L.softness, maxPenumbra: L.maxPenumbra });
     const post = new PaperPost(renderer, scene, camera, { haze: '#d8bf8e', hazeStart: 34, hazeEnd: 95, hazeAmount: 0.3, focusBand: 0.3, ramp: 0.3, maxBlur: 18,
       tint: [1.03, 0.985, 0.98], saturation: 0.96, greenDesat: 0.3, exposure: 0.82, contrast: 1.18, vignette: 0.03, ...lens });
+    H.sharpFx = post;
     // Moods, and light that changes over time. H.mixMood(a, b = a, k = 0) applies mood a blended k (0..1) of the way to
     // mood b: names in `moods`, 'day' (the light this world was built with) or mood objects { key, ki, dir, fill, fi,
     // sky, skyG, si, leak, wrap, glow, lamp, post: { ...lens and grade keys } }; a key a mood leaves out takes the day
@@ -804,7 +805,7 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
       if (target.distanceTo(shadowAt) > 2) { shadowAt.copy(target); fitShadow(lights, shadowAt); } // keep the shadow map on the view
     }
     const camCtx = { camera, target, post, lights, fitShadow, view, frame, shadowAt, setFocus: (x, y, z) => post.focus.set(x, y, z) };
-    function step(dt) {
+    function step(dt, elapsed = dt) {
       time += dt;
       for (const h of hinges) {
         h.update(dt);
@@ -819,7 +820,7 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
       }
       if (focusBlend < 1) focusBlend = Math.min(1, focusBlend + dt / 0.6);
       for (const c of H.cues) if (!c.done && time >= c.t) { c.done = true; c.fn(time); }
-      for (const fn of H.stepHooks) fn(time, dt);
+      for (const fn of H.stepHooks) fn(time, dt, elapsed);
       if (H.cameraController && !looking) {
         post.focus.copy(target);
         H.cameraController(time, dt, camCtx);
@@ -890,7 +891,13 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
       camera.updateMatrixWorld();
     }
     let last = performance.now(), auto = true;
-    renderer.setAnimationLoop((now) => { if (!auto) return; step(Math.min(0.05, Math.max(0, (now - last) / 1000))); last = now; render(); }); // dt clamped to [0, 50 ms]
+    renderer.setAnimationLoop((now) => {
+      if (!auto) return;
+      const elapsed = Math.max(0, (now - last) / 1000);
+      last = now;
+      step(Math.min(.05, elapsed), elapsed);
+      render();
+    });
     function restart() { // a full reset: hinges flat, the hero back at his start, the camera on its first view
       time = 0; flapEvents.length = 0; for (const h of hinges) h.reset(0);
       for (const c of H.cues) c.done = false;

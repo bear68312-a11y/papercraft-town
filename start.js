@@ -19,7 +19,7 @@ const loadImage = (src) => new Promise((res, rej) => { const im = new Image(); i
 // ---- 樣式 ----
 const css = `
 .st-root { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; overflow: auto; padding: 16px; box-sizing: border-box;
-  background: radial-gradient(ellipse at 50% 30%, #efe6c8 0%, #d9cfa8 60%, #c9bd94 100%); font: 16px/1.5 "Microsoft JhengHei", "PingFang TC", Georgia, serif; color: #4a3020; }
+  background: radial-gradient(ellipse at 50% 30%, #efe6c8 0%, #d9cfa8 60%, #c9bd94 100%); font: 16px/1.5 var(--game-font); color: #4a3020; }
 .st-root * { box-sizing: border-box; }
 .st-card { width: min(720px, 100%); background: #fbf6e8; border: 2px solid #c9ad7e; border-radius: 14px; padding: 22px 24px; box-shadow: 4px 6px 0 rgba(90,58,42,.25), 0 18px 40px rgba(60,40,20,.18); }
 .st-title { margin: 0; font-size: clamp(26px, 6vw, 38px); letter-spacing: .12em; color: #5a3a2a; text-align: center; }
@@ -29,7 +29,7 @@ const css = `
 .st-hero { height: 240px; border-radius: 12px; border: 2px dashed #c9ad7e; display: grid; place-items: center; background: repeating-conic-gradient(#efe6d2 0 25%, #f8f2e2 0 50%) 0 0 / 22px 22px; }
 .st-hero img { max-width: 92%; max-height: 220px; filter: drop-shadow(3px 4px 0 rgba(90,58,42,.25)); }
 .st-btns { display: flex; flex-direction: column; gap: 10px; }
-.st-btn { font: 700 16px "Microsoft JhengHei", serif; color: #5a3a2a; background: #f3e2bc; border: 2px solid #a8804a; border-radius: 10px; padding: 10px 14px; cursor: pointer; box-shadow: 2px 3px 0 rgba(90,58,42,.25); text-align: center; }
+.st-btn { font: 700 16px var(--game-font); color: #5a3a2a; background: #f3e2bc; border: 2px solid #a8804a; border-radius: 10px; padding: 10px 14px; cursor: pointer; box-shadow: 2px 3px 0 rgba(90,58,42,.25); text-align: center; }
 .st-btn:hover { background: #fff3c4; }
 .st-btn:disabled { opacity: .5; cursor: default; }
 .st-btn.main { background: #7a4a78; color: #fff8ea; border-color: #4a2a48; font-size: 19px; padding: 12px; }

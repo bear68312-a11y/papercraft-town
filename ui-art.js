@@ -1,7 +1,62 @@
+import { EXTRA_SPELLS } from './magic-research.js';
+
 const svg = (size, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" aria-hidden="true" focusable="false">${body}</svg>`;
 const paper = (edge, body) => svg(64, `<g stroke="${edge}" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round">${body}</g>`);
 
+const spellPaperColors = {
+  木: ['#345035', '#84a36d', '#d9e4a2'], 水: ['#2d607b', '#76b3c9', '#d4eef2'],
+  雷: ['#53407d', '#a48ac1', '#f3e4af'], 火: ['#843b2b', '#d77951', '#ffd79b'],
+  風: ['#36655d', '#97c3a7', '#e5f3dc'], 土: ['#704e38', '#bc9067', '#f1cb93'],
+  金: ['#465661', '#9aaeb9', '#e8eff0'],
+};
+const elementShapes = {
+  木: 'M12 49Q7 10 53 10Q54 49 16 51L9 57Z',
+  水: 'M32 7C38 20 53 31 53 42A21 16 0 0 1 11 42C11 30 27 18 32 7Z',
+  雷: 'M29 7H49L38 26H51L21 57L27 34H15Z',
+  火: 'M31 7Q49 18 46 30L53 25Q64 54 35 57Q5 57 12 31L21 35Q31 23 31 7Z',
+  風: 'M8 30Q32 8 57 19Q54 45 17 49Q34 41 40 27Q28 22 8 30Z',
+  土: 'M8 44L22 21L42 11L55 40L47 54H19Z',
+  金: 'M32 7L56 26L47 49L32 57L11 43L8 24Z',
+};
+export const ELEMENT_ICONS = Object.freeze(Object.fromEntries(Object.entries(elementShapes).map(([element, path]) => {
+  const [edge, ink, fold] = spellPaperColors[element];
+  return [element, paper(edge, `<path fill="${ink}" d="${path}"/><path fill="${fold}" stroke="none" d="m25 35 12-14-3 17-13 9Z"/>`)];
+})));
+
+// 各屬性保留紙色。中心的剪影以術式形狀為主，角落折紙沿用元素輪廓。
+const spellSilhouettes = {
+  木: ['M8 51 51 12 38 40Z', 'M12 35Q32 5 52 35L32 53Z', 'M7 47 14 21 24 38 33 12 42 37 53 22 57 47Z',
+    'M14 12H49L52 35 43 50 32 58 19 47 12 30Z', 'M9 50 21 33 17 15 28 28 36 11 35 35 53 19 44 39 55 50 34 44Z',
+    'M8 39Q4 24 23 23Q30 4 43 22Q60 23 57 41Q54 53 33 52Q17 55 8 39Z'],
+  水: ['M32 8Q51 30 51 41Q44 58 32 56Q14 55 13 41Q15 29 32 8Z', 'M7 36Q15 20 29 30Q44 10 56 28L58 39 49 45H12Z',
+    'M8 43Q18 28 56 18L53 31 27 44Z', 'M11 19Q32 5 53 19L49 42 32 55 15 42Z', 'M9 23Q6 11 24 10Q45 4 56 21L53 29H13Z M16 34H24L17 51H9Z M47 34H55L47 51H39Z',
+    'M8 46Q17 35 24 42Q18 32 29 18Q28 30 35 36Q45 35 54 45Q42 56 30 52Z'],
+  雷: ['M8 42 26 26 22 36 56 19 38 39 42 28 8 50Z', 'M8 26 21 12 44 13 57 27 53 44 40 52 16 51 7 37Z M20 30 26 23H40L46 31 39 41H24Z',
+    'M9 46 23 28 34 29 51 10 55 17 42 35 30 34 15 49Z', 'M8 17H55V49H8Z M16 40H43V24H16Z',
+    'M6 45 15 23 26 35 39 13 52 24 58 42 47 48 39 30 28 49 18 37Z', 'M6 49 34 20 52 10 48 25 57 25 29 52 35 36Z'],
+  火: ['M8 47 29 27 41 29 46 13Q65 37 49 48Q35 58 25 44Z', 'M11 22 24 16 28 7 45 13 53 24 50 45 31 55 14 45Z',
+    'M7 47 18 25 22 36 31 15 40 34 46 23 58 47 44 55 19 54Z', 'M7 35 22 24 37 26 57 11 52 35 43 46 19 48 19 42 7 44Z',
+    'M8 48 10 35 25 38 32 27 43 37 57 34 57 49 45 54H20Z M33 6 46 19 35 25 22 20Z', 'M10 20 20 19 30 7 42 20 54 18 53 40 42 53 30 58 15 45Z'],
+  風: ['M8 15Q40 8 57 26Q54 44 19 50L33 37Q27 23 8 27Z', 'M7 43Q24 31 58 23L54 33Q25 49 7 49Z M12 34Q30 20 51 18L33 24Z',
+    'M9 27Q25 13 49 20L54 30 47 49H16Z M20 32 24 42H41L45 29Z', 'M7 18Q31 12 53 26L57 37Q29 24 9 28Z M8 37Q40 31 49 15L53 20Q42 46 15 49Z',
+    'M9 29Q15 12 42 12L55 23 49 47 34 54 17 49 7 40Z M18 30L22 40 40 43 47 31 39 22 26 24Z', 'M7 22Q24 5 52 16L55 25Q35 15 14 27Z M9 37Q33 18 55 30L53 39Q31 34 15 42Z M16 47Q30 38 51 45L42 52H16Z'],
+  土: ['M12 17 28 11 37 16 51 14 53 37 43 50 32 57 16 46 10 33Z', 'M7 47 20 35 19 27 32 24 42 10 48 27 55 30 52 43 37 51Z',
+    'M6 46 18 29 27 37 38 14 46 27 49 20 58 48 36 54Z', 'M8 38 18 24 36 18 49 26 57 42 45 51 23 51Z M19 39 32 44 47 38 35 32Z',
+    'M8 43 20 20 33 14 50 18 56 42 45 52 34 48 24 56Z', 'M9 14H21V22H27V14H38V22H44V14H55V45L43 54 32 58 16 49 9 38Z'],
+  金: ['M8 46 44 11 50 15 29 42Z M33 51 54 26 59 29 48 48Z', 'M11 17 32 10 54 17 50 37 41 50 33 55 19 47 13 36Z',
+    'M8 14 51 30 57 47 43 42 8 25Z M8 47 44 19 55 16 52 28 18 53Z', 'M23 10 51 21 43 50 13 43Z M9 35 20 47 14 54 6 51Z',
+    'M8 46 17 19 25 24 20 44Z M26 46 35 10 43 21 36 51Z M43 49 52 16 58 23 51 50Z', 'M7 20 24 12 33 18 43 12 57 20 52 44 33 57 15 48Z'],
+};
+const researchSpellIcons = Object.fromEntries(Object.entries(EXTRA_SPELLS).map(([id, spell]) => {
+  const { element, icon, kind } = spell;
+  const [edge, ink, fold] = spellPaperColors[element];
+  const accent = kind === 'heal' ? 'M32 27v16m-8-8h16' : kind === 'ward' ? 'M20 24l12-5 12 5m-12 1v22' :
+    kind === 'line' ? 'M16 46 43 25' : kind === 'pulse' ? 'M20 49q12-12 24-4' : 'M22 38q12-9 22-5';
+  return [id, paper(edge, `<path fill="${ink}" fill-rule="evenodd" d="${spellSilhouettes[element][icon]}"/><path fill="none" stroke="${fold}" stroke-width="3" d="${accent}"/><path transform="translate(43 42) scale(.26)" fill="${fold}" d="${elementShapes[element]}"/>`)];
+}));
+
 export const SPELL_ICONS = Object.freeze({
+  ...researchSpellIcons,
   vine: paper('#345035', `<path fill="#6f9355" d="M14 56 9 50c7-1 13-5 14-13 1-7-2-15 4-21 6-7 17-8 23-2 7 7 2 17-5 18-6 1-10-4-8-10 1 4 5 4 7 1 2-4-3-7-7-5-7 3-5 12-6 20-1 9-7 15-17 18Z"/>
     <path fill="#c0ce77" d="M28 38c6-7 15-9 25-7-4 11-13 16-25 7ZM24 29C13 30 9 22 8 14c10 0 17 5 16 15Z"/><path fill="none" stroke="#edf0ad" d="m32 37 13-3M13 19l7 7"/>`),
   waterBolt: paper('#2d607b', `<path fill="#589bbd" d="M33 8c7 9 24 19 24 32 0 12-11 17-22 17-11 0-22-6-22-17 0-11 13-24 20-32Z"/>
@@ -106,10 +161,19 @@ export const UI_CSS = `
 .pc-discard .warn { color:#82392a; font-size:13px; margin:8px 0; overflow-wrap:anywhere; }
 .pc-discard .warn:empty { margin:0; }
 .pc-discard [data-dc="ok"] { background:#973f2e; color:#fff6df; border-color:#753021; }
-.pc-wheelcfg { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2.2fr); gap:10px 14px; align-items:start; width:100%; box-sizing:border-box; min-width:0; }
+.pc-veil.research .pc-panel:has(.pc-wheelcfg) { display:flex; flex-direction:column; overflow:hidden; }
+.pc-panel:has(.pc-wheelcfg) .pc-magic-panel { display:flex; flex-direction:column; min-height:0; }
+.pc-wheelcfg { display:grid; min-height:0; grid-template-rows:auto minmax(0,1fr); grid-template-columns:minmax(0,1fr) minmax(0,2.2fr); gap:10px 14px; align-items:start; width:100%; box-sizing:border-box; min-width:0; }
 .pc-wheelcfg > :is(p,h4) { grid-column:1/-1; margin:0; }
-.pc-wcfg-list { grid-column:1; grid-row:span 3; display:grid; gap:5px; min-width:0; }
-.pc-wheelcfg:has(> .pc-wcfg-pages) > .pc-wcfg-list { grid-row:auto; }
+.pc-wheelcfg > p { padding-top:10px; }
+.pc-wcfg-library,.pc-wcfg-layout { min-width:0; }
+.pc-wcfg-library { display:flex; flex-direction:column; min-height:0; max-height:100%; }
+.pc-wcfg-filter { flex:none; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; margin-bottom:6px; }
+.pc-wcfg-filter input { grid-column:1/-1; }
+.pc-wcfg-filter :is(input,select) { min-width:0; padding:5px; }
+.pc-wcfg-list { display:grid; gap:5px; min-width:0; min-height:0; max-height:min(410px,48dvh); overflow-y:auto; overscroll-behavior:contain; }
+.pc-wcfg-layout h4 { margin:3px 0; }
+.pc-wcfg-hot { margin-bottom:7px; }
 .pc-wcfg-pages { display:grid; gap:10px; min-width:0; }
 .pc-wcfg-spell { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; text-align:left; gap:1px 6px; min-height:40px; min-width:0; overflow-wrap:anywhere; }
 .pc-wcfg-spell > small { grid-column:2; }
@@ -126,9 +190,15 @@ export const UI_CSS = `
 .pc-wcfg-spell svg,.pc-wcfg-slot svg,.pc-wcfg-hslot svg { display:block; width:24px; height:24px; flex:none; max-width:100%; }
 .pc-wheel-center:focus-visible,.pc-discard button:focus-visible,.pc-wcfg-spell:focus-visible,.pc-wcfg-slot:focus-visible,.pc-wcfg-hslot:focus-visible { outline:2px solid #427d77; outline-offset:2px; }
 @media (max-width:610px) {
-  .pc-wheelcfg { grid-template-columns:minmax(0,1fr); }
-  .pc-wcfg-list { grid-row:auto; grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .pc-wcfg-slots,.pc-wcfg-hot { grid-template-columns:repeat(auto-fit,minmax(40px,1fr)); }
+  .pc-wheelcfg { grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr); gap:6px; }
+  .pc-wcfg-layout { grid-row:2; }
+  .pc-wcfg-pages { gap:3px; }
+  .pc-wcfg-slot,.pc-wcfg-hslot { min-height:34px; padding:0; font-size:9px; }
+  .pc-wcfg-slot > span:not(.plus),.pc-wcfg-hslot > span:not(.plus) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pc-wcfg-slot svg,.pc-wcfg-hslot svg { width:16px; height:16px; }
+  .pc-wcfg-hslot { position:relative; }
+  .pc-wcfg-hslot b { position:absolute; top:1px; left:2px; }
+  .pc-wcfg-list { grid-template-columns:repeat(2,minmax(0,1fr)); max-height:clamp(80px,calc(100dvh - 490px),260px); }
 }
 `;
 

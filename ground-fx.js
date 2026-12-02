@@ -86,7 +86,7 @@ export function createGroundFx(options = {}) {
     ctx.roundRect(3, 12, 58, 40, 12);
     ctx.fill();
     ctx.stroke();
-    ctx.font = 'bold 27px system-ui';
+    ctx.font = 'bold 27px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#fff3d7';

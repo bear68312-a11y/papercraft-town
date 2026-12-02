@@ -149,7 +149,7 @@ H.printGround(({ g, ppu, X, Z, rnd, washes, torn, band, bandOf, drifts }) => {
       g.fillStyle = rug; g.fillRect(X(R.x - 1.6), Z(R.z - 2), 3.2 * ppu, (R.d / 2 + 2) * ppu);   // the runner
       g.fillStyle = rugEdge; g.fillRect(X(R.x - 1.35), Z(R.z - 2), 0.12 * ppu, (R.d / 2 + 2) * ppu); g.fillRect(X(R.x + 1.23), Z(R.z - 2), 0.12 * ppu, (R.d / 2 + 2) * ppu);
       g.fillStyle = '#6e5a3a'; g.fillRect(X(R.x - 2), Z(R.z + R.d / 2 - 1.4), 4 * ppu, 1.4 * ppu);      // the door mat
-      g.fillStyle = '#f3e6c8'; g.font = `bold ${0.8 * ppu}px "Microsoft JhengHei", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('出口', X(R.x), Z(R.z + R.d / 2 - 0.7));
+      g.fillStyle = '#f3e6c8'; g.font = `bold ${0.8 * ppu}px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('出口', X(R.x), Z(R.z + R.d / 2 - 0.7));
     };
     floor(ROOM, '#b98552', '#a56f42', '#8a3a3a', C.gold);
     floor(INN, '#c8a070', '#b48a5c', '#7a8fb8', '#f3e6c8');   // the inn: paler boards and a soft blue runner
@@ -385,7 +385,7 @@ const guildSign = () => [[[-0.14, 0], [0.14, 0], [0.14, 2.1], [1.7, 2.1], [1.7, 
   woodPaint('#7a5236', { planks: 1, vertical: true })(P);
   P.layer((g) => g.fillRect(-1.55, 2.25, 3.1, 1.6), '#3f5a6a', { rim: 0.5 });
   P.layer((g) => { g.save(); g.translate(-0.95, 3.05); for (const s of [1, -1]) { g.save(); g.rotate(s * 0.75); g.fillRect(-0.05, -0.5, 0.1, 1.0); g.fillRect(-0.18, -0.28, 0.36, 0.07); g.restore(); } g.restore(); }, C.gold, { depth: 0.5 });
-  P.draw((g) => { g.save(); g.translate(0.35, 2.85); g.scale(0.01, -0.01); g.fillStyle = '#f6e7b8'; g.font = 'bold 46px "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('冒險者', 0, -18); g.fillText('公　會', 0, 36); g.restore(); });
+  P.draw((g) => { g.save(); g.translate(0.35, 2.85); g.scale(0.01, -0.01); g.fillStyle = '#f6e7b8'; g.font = 'bold 46px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('冒險者', 0, -18); g.fillText('公　會', 0, 36); g.restore(); });
   P.innerShade('#1e1410', { alpha: 0.3, blurPx: 6 });
 }];
 
@@ -395,7 +395,7 @@ const innSign = () => [[[-0.14, 0], [0.14, 0], [0.14, 2.1], [1.6, 2.1], [1.6, 3.
   P.layer((g) => g.fillRect(-1.45, 2.25, 2.9, 1.4), '#7a8fb8', { rim: 0.5 });
   P.layer((g) => { g.beginPath(); g.ellipse(-0.85, 2.85, 0.42, 0.26, 0, 0, 7); g.fill(); }, '#f6efe2', { depth: 0.4 });
   P.layer((g) => { g.beginPath(); g.arc(-1.1, 3.35, 0.16, 0, 7); g.fill(); }, C.gold, { depth: 0.3 });
-  P.draw((g) => { g.save(); g.translate(0.35, 2.95); g.scale(0.01, -0.01); g.fillStyle = '#fff6e0'; g.font = 'bold 44px "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('旅館', 0, -16); g.font = 'bold 30px "Microsoft JhengHei", sans-serif'; g.fillText('綿羊亭', 0, 30); g.restore(); });
+  P.draw((g) => { g.save(); g.translate(0.35, 2.95); g.scale(0.01, -0.01); g.fillStyle = '#fff6e0'; g.font = 'bold 44px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('旅館', 0, -16); g.font = 'bold 30px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText('綿羊亭', 0, 30); g.restore(); });
   P.innerShade('#1e1410', { alpha: 0.3, blurPx: 6 });
 }];
 
@@ -535,7 +535,7 @@ const innWallPaint = (P) => {
   // the breakfast menu: a little chalkboard hung over the dining corner
   P.layer((g) => g.fillRect(3.9, 2.9, 2.9, 2.3), '#8a5a34', { rim: 0.4 });
   P.layer((g) => g.fillRect(4.05, 3.05, 2.6, 2.0), '#3e4a3a', { depth: 0.4 });
-  P.draw((g) => { g.save(); g.translate(5.35, 4.05); g.scale(0.01, -0.01); g.fillStyle = '#f6efdc'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 30px "Microsoft JhengHei", sans-serif'; g.fillText('本日早餐', 0, -52); g.font = '22px "Microsoft JhengHei", sans-serif'; g.fillText('烤吐司・荷包蛋', 0, 0); g.fillText('熱牛奶', 0, 38); g.restore(); });
+  P.draw((g) => { g.save(); g.translate(5.35, 4.05); g.scale(0.01, -0.01); g.fillStyle = '#f6efdc'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 30px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText('本日早餐', 0, -52); g.font = '22px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText('烤吐司・荷包蛋', 0, 0); g.fillText('熱牛奶', 0, 38); g.restore(); });
   // a framed painting of a sheep on a hill
   P.layer((g) => g.fillRect(-2.4, 3.3, 2.8, 2.2), '#6a4a3a', { rim: 0.4 });
   P.layer((g) => g.fillRect(-2.2, 3.5, 2.4, 1.8), '#bcd8e8', { depth: 0.3 });
@@ -565,7 +565,7 @@ function buildInn() {
   H.onStep((t) => { rc.rotation.z = Math.sin(t * 1.1) * 0.015; rc.position.y = Math.abs(Math.sin(t * 0.55)) * 0.03; });   // she fidgets a little
   INTER.push({ kind: 'npc', id: 'rosanna', x: cx - 0.4, z: cz + 1.4, y: 5.2, r: 2.8, label: '和櫃台的露珊娜 說話' });
   // the lost-and-found box at the counter's end, and the guest book on a writing desk
-  card(P2.shape.rect(1.6, 1.3), (P) => { woodPaint('#8a5a34', { planks: 3 })(P); P.layer((g) => g.fillRect(-0.7, 0.45, 1.4, 0.45), '#f3e6c8', { depth: 0.4 }); P.draw((g) => { g.save(); g.translate(0, 0.67); g.scale(0.01, -0.01); g.fillStyle = '#3a2412'; g.font = 'bold 26px "Microsoft JhengHei", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('失物招領', 0, 0); g.restore(); }); }, { x: cx + 4.4, z: cz - 0.3 });
+  card(P2.shape.rect(1.6, 1.3), (P) => { woodPaint('#8a5a34', { planks: 3 })(P); P.layer((g) => g.fillRect(-0.7, 0.45, 1.4, 0.45), '#f3e6c8', { depth: 0.4 }); P.draw((g) => { g.save(); g.translate(0, 0.67); g.scale(0.01, -0.01); g.fillStyle = '#3a2412'; g.font = 'bold 26px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('失物招領', 0, 0); g.restore(); }); }, { x: cx + 4.4, z: cz - 0.3 });
   walk.solid(cx + 4.4, cz - 0.3, 0.9);
   INTER.push({ kind: 'lostbox', x: cx + 4.4, z: cz + 1.4, y: 2.4, r: 1.9, label: '把失物放進失物招領箱' });
   const dx = X0 + 1.5, dz = Z0 + 1.6;
@@ -582,7 +582,7 @@ function buildInn() {
   card(P2.fromDrawing((g) => { for (let k = 0; k < 6; k++) D.rect(g, -1.6 + k * 0.5, 0, 3.2 - k * 0.5, 0.6 + k * 0.6); D.rect(g, -1.7, 0, 0.18, 4.6); D.rect(g, 1.55, 0, 0.18, 4.6); D.rect(g, -1.7, 4.4, 3.4, 0.2); D.rect(g, -0.9, 4.6, 1.8, 0.9, 0.1); }, { w: 3.8, h: 5.6, name: 'stairs' }), (P) => {
     woodPaint('#8a5a34', { planks: 6 })(P);
     P.layer((g) => g.fillRect(-0.9, 4.6, 1.8, 0.9), '#f3e6c8', { rim: 0.4 });
-    P.draw((g) => { g.save(); g.translate(0, 5.05); g.scale(0.01, -0.01); g.fillStyle = '#3a2412'; g.font = 'bold 38px "Microsoft JhengHei", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('客房 2F', 0, 0); g.restore(); });
+    P.draw((g) => { g.save(); g.translate(0, 5.05); g.scale(0.01, -0.01); g.fillStyle = '#3a2412'; g.font = 'bold 38px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('客房 2F', 0, 0); g.restore(); });
   }, { x: X0 + 1.2, z: back + 0.6 });
   INTER.push({ kind: 'stairs', x: X0 + 1.2, z: back + 3.0, y: 5.8, r: 2.2, label: '上樓（客房 2F）' });
   // the kitchen corner: a stove, a bread basket and the breakfast table (trays appear as she serves)
@@ -673,13 +673,13 @@ const doorCard = (tier) => [P2.fromDrawing((g) => { D.rect(g, -1.15, 0, 2.3, 3.4
   woodPaint(TIER_INFO[tier][2], { planks: 3, vertical: true })(P);
   P.layer((g) => { g.beginPath(); g.arc(0.75, 1.7, 0.14, 0, 7); g.fill(); }, C.gold, { depth: 0.5 });
   P.layer((g) => g.fillRect(-0.85, 2.7, 1.7, 0.95), '#f3e6c8', { rim: 0.4 });
-  P.draw((g) => { g.save(); g.translate(0, 3.17); g.scale(0.01, -0.01); g.fillStyle = '#3a2412'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 34px "Microsoft JhengHei", sans-serif'; g.fillText(TIER_INFO[tier][0], 0, -14); g.font = 'bold 15px "Microsoft JhengHei", sans-serif'; g.fillText(TIER_INFO[tier][1], 0, 24); g.restore(); });
+  P.draw((g) => { g.save(); g.translate(0, 3.17); g.scale(0.01, -0.01); g.fillStyle = '#3a2412'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 34px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText(TIER_INFO[tier][0], 0, -14); g.font = 'bold 15px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText(TIER_INFO[tier][1], 0, 24); g.restore(); });
   P.innerShade('#1e1010', { alpha: 0.3, blurPx: 6 });
 }];
 const stairsArt = (label) => [P2.fromDrawing((g) => { for (let k = 0; k < 6; k++) D.rect(g, -1.6 + k * 0.5, 0, 3.2 - k * 0.5, 0.6 + k * 0.6); D.rect(g, -1.7, 0, 0.18, 4.6); D.rect(g, 1.55, 0, 0.18, 4.6); D.rect(g, -1.7, 4.4, 3.4, 0.2); D.rect(g, -0.9, 4.6, 1.8, 0.9, 0.1); }, { w: 3.8, h: 5.6, name: 'stairs' + label }), (P) => {
   woodPaint('#8a5a34', { planks: 6 })(P);
   P.layer((g) => g.fillRect(-0.9, 4.6, 1.8, 0.9), '#f3e6c8', { rim: 0.4 });
-  P.draw((g) => { g.save(); g.translate(0, 5.05); g.scale(0.01, -0.01); g.fillStyle = '#3a2412'; g.font = 'bold 34px "Microsoft JhengHei", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, 0, 0); g.restore(); });
+  P.draw((g) => { g.save(); g.translate(0, 5.05); g.scale(0.01, -0.01); g.fillStyle = '#3a2412'; g.font = 'bold 34px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, 0, 0); g.restore(); });
 }];
 INN_PARTS.beds = {};
 function buildInn2() {
@@ -777,7 +777,7 @@ const shopSign = (key) => { const I = SHOP_INFO[key]; return [[[-0.14, 0], [0.14
   P.layer((g) => g.fillRect(-1.45, 2.25, 2.9, 1.4), I.col, { rim: 0.5 });
   P.layer(tradeIcon(key), key === 'stone' ? '#bfe4ff' : '#f3d88a', { depth: 0.4 });
   if (key === 'stone') P.glow(tradeIcon(key));
-  P.draw((g) => { g.save(); g.translate(0.4, 2.95); g.scale(0.01, -0.01); g.fillStyle = '#fff6e0'; g.font = 'bold 44px "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(I.sign[0], 0, -16); g.font = 'bold 28px "Microsoft JhengHei", sans-serif'; g.fillText(I.sign[1], 0, 30); g.restore(); });
+  P.draw((g) => { g.save(); g.translate(0.4, 2.95); g.scale(0.01, -0.01); g.fillStyle = '#fff6e0'; g.font = 'bold 44px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(I.sign[0], 0, -16); g.font = 'bold 28px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText(I.sign[1], 0, 30); g.restore(); });
   P.innerShade('#1e1410', { alpha: 0.3, blurPx: 6 });
 }]; };
 // each shop's back wall: its own wallpaper, a window, the name plaque over the counter and its goods
@@ -796,7 +796,7 @@ const shopWall = (key) => (P) => {
   // the name plaque on the far left, beside the shopkeeper (low enough to stay in the room camera's frame)
   P.layer((g) => { g.beginPath(); g.roundRect ? g.roundRect(-7.4, 3.9, 2.8, 1.2, 0.2) : g.rect(-7.4, 3.9, 2.8, 1.2); g.fill(); }, I.col, { rim: 0.5 });
   P.layer((g) => { g.fillRect(-7.25, 4.02, 2.5, 0.06); g.fillRect(-7.25, 4.92, 2.5, 0.06); }, C.gold, { depth: 0.3 });
-  P.draw((g) => { g.save(); g.translate(-6.0, 4.5); g.scale(0.01, -0.01); g.fillStyle = '#fff6e0'; g.font = 'bold 56px "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(I.name, 0, 0); g.restore(); });
+  P.draw((g) => { g.save(); g.translate(-6.0, 4.5); g.scale(0.01, -0.01); g.fillStyle = '#fff6e0'; g.font = 'bold 56px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(I.name, 0, 0); g.restore(); });
   if (key === 'weapon') {           // a rack of swords and two round shields
     P.layer((g) => g.fillRect(0.4, 5.35, 3.6, 0.18), '#5e3c28', { depth: 0.5 });
     P.layer((g) => { for (let i = 0; i < 5; i++) { const x = 0.9 + i * 0.65; g.beginPath(); g.moveTo(x - 0.11, 5.25); g.lineTo(x + 0.11, 5.25); g.lineTo(x + 0.11, 3.1); g.lineTo(x, 2.8); g.lineTo(x - 0.11, 3.1); g.closePath(); g.fill(); } }, '#cfd6dc', { rim: 0.5 });
@@ -989,7 +989,7 @@ function buildShops(homes) {
 const westSign = (title, warn, col) => [[[-0.14, 0], [0.14, 0], [0.14, 2.2], [2.0, 2.2], [2.5, 2.95], [2.0, 3.7], [-1.7, 3.7], [-1.7, 2.2], [-0.14, 2.2]], (P) => {
   woodPaint('#7a5236', { planks: 1, vertical: true })(P);
   P.layer((g) => { g.beginPath(); g.moveTo(-1.55, 2.35); g.lineTo(1.95, 2.35); g.lineTo(2.35, 2.95); g.lineTo(1.95, 3.55); g.lineTo(-1.55, 3.55); g.closePath(); g.fill(); }, col, { rim: 0.5 });
-  P.draw((g) => { g.save(); g.translate(0.3, 2.95); g.scale(0.01, -0.01); g.fillStyle = '#fff6e0'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 40px "Microsoft JhengHei", sans-serif'; g.fillText(title, 0, -14); g.font = 'bold 22px "Microsoft JhengHei", sans-serif'; g.fillStyle = '#ffd27a'; g.fillText(warn, 0, 30); g.restore(); });
+  P.draw((g) => { g.save(); g.translate(0.3, 2.95); g.scale(0.01, -0.01); g.fillStyle = '#fff6e0'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 40px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText(title, 0, -14); g.font = 'bold 22px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillStyle = '#ffd27a'; g.fillText(warn, 0, 30); g.restore(); });
 }];
 const bossCard = (img, height, back, rim = 0.04) => imageCard(img, { height, paper: H.paper, back, rim, thickness: 0.07, contact: 0.18 });
 function babyAt(x, z) {

@@ -1,4 +1,4 @@
-﻿// 紙雕小鎮「風鈴鎮」：商店、背包、裝備、戰鬥、冒險者公會（文字 RPG 對話、任務公佈欄、五種任務）
+// 紙雕小鎮「風鈴鎮」：商店、背包、裝備、戰鬥、冒險者公會（文字 RPG 對話、任務公佈欄、五種任務）
 // 滑鼠左鍵：攻擊　B：背包　C：裝備欄　E：互動（攤販、門、櫃台、公佈欄、採集、調查）　Esc：關閉
 // 貨幣：100 銅幣 = 1 銀幣，100 銀幣 = 1 金幣（程式裡一律以「銅幣」為單位記帳）
 // 存檔放在瀏覽器 localStorage（讀不到就從頭開始）。
@@ -6,7 +6,8 @@
 // ---- 物品資料（price 單位：銅幣） ---------------------------------------------------------------------------------------
 // slot：可裝備的位置（weapon 武器 / offhand 副手 / head 頭部 / body 上衣 / legs 下身 / feet 鞋子 / cloak 外套 / acc 飾品）
 // atk 攻擊、def 防禦、mag 魔力、hp 最大 HP；魔石是消耗品：elem 屬性、uses 新品使用次數、use 效果（不能裝備）
-import { UPDATE8_ICONS } from './ui-art.js';
+import { UPDATE8_ICONS, SPELL_ICONS, ELEMENT_ICONS } from './ui-art.js';
+import { RESEARCH, MATERIALS, EXTRA_SPELLS, RECIPES9, pairKey, findRecipe, cardElement, researchHint, reachableSpells } from './magic-research.js';
 
 const DIMENSION_PRICE = 240 * 10000;
 const MINT_PRODUCTS = {
@@ -80,7 +81,7 @@ export const ITEMS = {
   // 糞甲蟲寶的素材
   babyShell:   { name: '糞甲蟲甲殼',   type: 'material', price: 3000,   icon: ['shell', '#c8453a'], desc: '鮮紅色、耐熱的小甲殼，可用於防具製作。' },
   stinkBall:   { name: '臭彈核心',     type: 'material', price: 5000,   icon: ['blob', '#e0a03a'], desc: '可提煉成驅獸劑或高效肥料。……味道很重。' },
-  richSoil:    { name: '肥沃糞土',     type: 'material', price: 1500,   icon: ['blob', '#6a4a28'], desc: '高級農業肥料，能讓作物長得又快又好。預留給未來農場。' },
+  richSoil:    { name: '肥沃糞土',     type: 'material', price: 1500,   icon: ['blob', '#6a4a28'], desc: '高級農業肥料。濕土壓緊後能短暫固定形狀。' },
   // 迷夢熊（森林的頭目）
   bearPelt:    { name: '迷夢熊毛皮',   type: 'material', price: 60000,  icon: ['pelt', '#8a4a3a'], desc: '蓬鬆又溫暖的毛皮，做成被子能讓人一覺到天亮。' },
   bearClaw:    { name: '迷夢熊利爪',   type: 'material', price: 40000,  icon: ['claw', '#efe2c4'], desc: '能斬斷大樹的利爪，可用於武器鍛造。' },
@@ -462,29 +463,32 @@ const PENCIL_CURSOR = svgCursor(PENCIL_SVG, 3, 29, 'crosshair'), ERASER_CURSOR =
 const CSS = `
 .pc-journal-hud {position:fixed;right:10px;bottom:132px;z-index:23;display:flex;flex-direction:column;align-items:flex-end;gap:8px;max-width:calc(100vw - 20px);pointer-events:none}
 .pc-journal-toggle {pointer-events:auto}
-.pc-journal {font-family:Georgia,"Noto Serif TC",serif;color:#513822}
-.pc-journal-spread {display:grid;grid-template-columns:minmax(105px,1fr) 2.6fr;border:2px solid #ab875e;border-radius:12px;background:linear-gradient(90deg,#e8d2aa,#f8edcf 31%,#c8a980 31.5%,#f6e9c9 33%,#f2e1ba);box-shadow:0 4px 0 #b59369,inset 0 0 26px #b7966b55;overflow:hidden}
-.pc-journal-list,.pc-journal-page {overflow:auto;max-height: min(53vh,470px);padding:12px;box-sizing:border-box}
+.pc-journal {font-family:var(--game-font);color:#513822}
+.pc-journal-spread {display:grid;grid-template-columns:minmax(0,1fr) 12px minmax(0,2.2fr);border:2px solid #ab875e;border-radius:12px;background:#f6e9c9;box-shadow:0 4px 0 #b59369,inset 0 0 26px #b7966b55;overflow:hidden}
+.pc-journal-spine {background:linear-gradient(90deg,#ae8e65aa,#82603999 40%,#ae8e651a)}
+.pc-journal-list,.pc-journal-page {min-width:0;overflow:auto;overflow-wrap:anywhere;max-height: min(53vh,470px);padding:12px;box-sizing:border-box}
 .pc-journal-list {display:flex;flex-direction:column;gap:6px}
 .pc-journal-list button {flex:none;font-size:.9em}
 .pc-journal-list [aria-pressed="true"] {background:#d9b580}
 .pc-journal-page figure {margin:0 auto;display:flex;justify-content:center;gap:8px}
 .pc-journal-page figure :is(svg,img) {width:90px;max-width:100%;height:90px;object-fit:contain}
-.pc-journal-page figure.monster img {width:calc((100% - 8px) / 2);max-width:180px;height:clamp(90px, 22vh, 170px)}
+.pc-journal-page figure.monster img {width:calc((100% - 8px) / 2);min-width:0;max-width:260px;height:clamp(78px, 24vh, 192px);object-fit:contain}
 .pc-journal-page figure.monster img:only-child {width:100%}
 .pc-journal-page h3 {text-align:center}
-.pc-journal-page dl {display:grid;grid-template-columns:auto 1fr;gap:7px 12px}
+.pc-journal-page dl {display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 12px}
 .pc-journal-page dd {margin:0}
 .pc-key-settings {display:flex;flex-wrap:wrap;gap:6px}
 @media (max-width: 540px) {
   .pc-settings .row {grid-template-columns:1fr !important}
-  .pc-journal-spread {grid-template-columns:minmax(88px,1fr) 2fr}
-  .pc-journal-list,.pc-journal-page {padding:7px}
+  .pc-journal-spread {grid-template-columns:minmax(0,1fr) 8px minmax(0,2.2fr)}
+  .pc-journal-list,.pc-journal-page {padding:8px}
+  .pc-journal-page dl {gap:4px 0;grid-template-columns:minmax(0,1fr)}
+  .pc-journal-page dt {font-weight:700}
   .pc-journal-list button {white-space:normal;padding:5px}
 }
 
 .pc-ui { --paper:#f6ecd4; --paper2:#ecdcb8; --ink:#3a2412; --edge:#5a3a2a; --gold:#e0b24a; --lilac:#a996d0; --teal:#3f7f80; --red:#b4523c;
-  font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif; color: var(--ink); }
+  font-family: var(--game-font); color: var(--ink); }
 .pc-hud { position: fixed; top: 14px; left: 14px; display: flex; gap: 10px; z-index: 20; pointer-events: none; flex-wrap: wrap; max-width: calc(100vw - 340px); }
 .pc-chip { background: var(--paper); border: 2px solid var(--edge); border-radius: 10px; padding: 6px 12px; font-weight: 700; font-size: 15px;
   box-shadow: 0 3px 0 #b99a6a, 0 6px 12px rgba(58,36,18,.25); display: flex; align-items: center; gap: 8px; }
@@ -507,7 +511,7 @@ const CSS = `
 .pc-settings input[type=range] { width: 100%; accent-color: #7a4a78; }
 .pc-settings .val { font-variant-numeric: tabular-nums; min-width: 48px; text-align: right; }
 .pc-settings .note { font-size: 12px; color: #8a6a4a; font-weight: 400; grid-column: 1 / -1; margin-top: -4px; }
-@media (max-width: 900px) { .pc-keys { display: none; } .pc-hud { max-width: calc(100vw - 28px); } }
+@media (max-width: 900px) { .pc-keys { display: none; } .pc-hud { max-width: calc(100vw - 72px); } }
 .pc-track { position: fixed; top: 64px; left: 14px; z-index: 19; pointer-events: none; display: flex; flex-direction: column; gap: 6px; max-width: 300px; }
 .pc-track .t { background: rgba(246,236,212,.92); border: 2px solid var(--edge); border-radius: 9px; padding: 4px 10px; font-size: 13px; font-weight: 700; box-shadow: 0 2px 0 #b99a6a; }
 .pc-track .t.ready { background: #fff3c4; }
@@ -516,7 +520,7 @@ const CSS = `
   border-radius: 10px; padding: 5px 12px; font-size: 15px; font-weight: 700; white-space: nowrap; box-shadow: 0 3px 0 #b99a6a, 0 6px 12px rgba(58,36,18,.3); transition: opacity .15s; }
 .pc-prompt::after { content: ''; position: absolute; left: 50%; bottom: -8px; margin-left: -7px; border: 7px solid transparent; border-top-color: var(--edge); border-bottom: 0; }
 .pc-kbd { display: inline-block; min-width: 18px; text-align: center; padding: 0 5px; margin: 0 3px; border: 1.5px solid var(--ink); border-radius: 5px;
-  background: #fff8ea; box-shadow: 0 2px 0 var(--ink); font-family: Georgia, serif; }
+  background: #fff8ea; box-shadow: 0 2px 0 var(--ink); font-family: var(--game-font); }
 .pc-veil { position: fixed; inset: 0; z-index: 30; background: rgba(46,31,42,.28); display: none; align-items: center; justify-content: center; padding: 16px 16px 86px; box-sizing: border-box; }
 .pc-veil.open { display: flex; }
 .pc-panel { position: relative; width: min(900px, 100%); max-height: calc(100vh - 102px); overflow: auto; box-sizing: border-box; background:
@@ -572,6 +576,8 @@ canvas.aiming { cursor: crosshair !important; }
 .pc-slot.dragging, .pc-gslot.dragging { opacity: .4; }
 .pc-ghost { position: fixed; z-index: 50; width: 58px; height: 58px; transform: translate(-50%, -50%) rotate(-6deg); pointer-events: none;
   background: #fff8ea; border: 2px solid var(--edge); border-radius: 10px; display: grid; place-items: center; box-shadow: 0 8px 16px rgba(58,36,18,.35); }
+.pc-ghost-hint { position:absolute;top:100%;min-width:118px;text-align:center;padding:4px;border-radius:6px;background:#753021;color:#fff4d8;font-size:13px;white-space:nowrap; }
+.pc-ghost-hint.above {top:auto;bottom:100%}
 .pc-ghost svg { width: 80%; height: 80%; }
 .pc-tabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
 .pc-tab { cursor: pointer; border: 2px solid #c9ad7e; border-radius: 8px; padding: 3px 10px; background: #fbf4e2; font: inherit; font-size: 13px; font-weight: 700; }
@@ -597,7 +603,7 @@ canvas.aiming { cursor: crosshair !important; }
 .pc-stats b { font-size: 15px; }
 .pc-stats .plus { color: var(--teal); font-size: 12px; margin-left: 4px; }
 .pc-bagdrop { border-radius: 12px; padding: 4px; }
-.pc-float { position: fixed; z-index: 22; pointer-events: none; font: 800 20px/1 Georgia, "Microsoft JhengHei", serif; color: #fff8ea; transform: translate(-50%, -50%);
+.pc-float { position: fixed; z-index: 22; pointer-events: none; font: 800 20px/1 var(--game-font); color: #fff8ea; transform: translate(-50%, -50%);
   text-shadow: -2px -2px 0 var(--ink), 2px -2px 0 var(--ink), -2px 2px 0 var(--ink), 2px 2px 0 var(--ink), 0 4px 6px rgba(0,0,0,.3); animation: pc-float 0.9s ease-out forwards; white-space: nowrap; }
 .pc-float.hurt { color: #ff9a8a; } .pc-float.gold { color: #ffe08a; font-size: 15px; } .pc-float.item { color: #cfe6ff; font-size: 15px; } .pc-float.resist { color: #d8d0c4; font-size: 14px; }
 @keyframes pc-float { 0% { opacity: 0; margin-top: 0; } 15% { opacity: 1; } 100% { opacity: 0; margin-top: -46px; } }
@@ -649,7 +655,7 @@ canvas.aiming { cursor: crosshair !important; }
 .pc-note.pin-nail::before { width: 11px; height: 11px; margin-left: -5px; top: -3px; background: radial-gradient(circle at 35% 30%, #e8e8ec, #8a8a94 60%, #4a4a52); }
 .pc-note.boss { border: 3px solid #8a2a2a; box-shadow: 0 0 0 2px rgba(200,69,58,.35), 2px 5px 8px rgba(30,15,5,.5); }
 .pc-note .seal { position: absolute; top: 8px; right: 8px; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; transform: rotate(-12deg);
-  background: radial-gradient(circle at 35% 30%, #e0584a, #a8281e 60%, #6e140e); color: #ffe6d8; font: 900 22px "Microsoft JhengHei", serif; box-shadow: 1px 3px 3px rgba(0,0,0,.4), inset 0 0 0 3px rgba(255,200,180,.25); }
+  background: radial-gradient(circle at 35% 30%, #e0584a, #a8281e 60%, #6e140e); color: #ffe6d8; font: 900 22px var(--game-font); box-shadow: 1px 3px 3px rgba(0,0,0,.4), inset 0 0 0 3px rgba(255,200,180,.25); }
 .pc-note .danger { display: block; margin: 2px 52px 4px 0; padding: 3px 8px; background: repeating-linear-gradient(45deg, #2a1a14 0 8px, #c8453a 8px 16px); color: #fff; font-size: 12px; font-weight: 900; letter-spacing: .08em; text-shadow: 0 1px 2px #000; border-radius: 3px; }
 .pc-note.boss h3 { color: #8a1e16; padding-right: 50px; }
 .pc-note h3 { margin: 4px 0 4px; font-size: 16px; }
@@ -660,13 +666,13 @@ canvas.aiming { cursor: crosshair !important; }
 .pc-note.done { opacity: .6; }
 .pc-note .st { font-size: 13px; font-weight: 700; color: var(--teal); }
 .pc-card { display: flex; gap: 14px; align-items: center; background: #fbf4e2; border: 2px solid #c9ad7e; border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; font-size: 14px; }
-.pc-card .rk { font: 800 28px/1 Georgia, serif; color: #fff8ea; background: var(--red); border: 2px solid var(--ink); border-radius: 8px; width: 44px; height: 44px; display: grid; place-items: center; }
+.pc-card .rk { font: 800 28px/1 var(--game-font); color: #fff8ea; background: var(--red); border: 2px solid var(--ink); border-radius: 8px; width: 44px; height: 44px; display: grid; place-items: center; }
 /* 快捷列 1~9 */
 .pc-hotbar { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 31; display: flex; gap: 6px; padding: 6px 8px; background: rgba(246,236,212,.92);
   border: 2px solid var(--edge); border-radius: 12px; box-shadow: 0 3px 0 #b99a6a, 0 6px 14px rgba(58,36,18,.3); }
 .pc-hot { position: relative; width: 50px; height: 50px; border: 2px solid #c9ad7e; border-radius: 9px; background: #fbf4e2; display: grid; place-items: center; cursor: pointer; touch-action: none; user-select: none; }
 .pc-hot svg { width: 76%; height: 76%; filter: drop-shadow(1px 2px 0 rgba(58,30,10,.3)); pointer-events: none; }
-.pc-hot .k { position: absolute; left: 4px; top: 1px; font: 700 12px Georgia, serif; color: #8a6a4a; pointer-events: none; }
+.pc-hot .k { position: absolute; left: 4px; top: 1px; font: 700 12px var(--game-font); color: #8a6a4a; pointer-events: none; }
 .pc-hot .n { position: absolute; right: 4px; bottom: 1px; font-weight: 700; font-size: 12px; text-shadow: 0 0 3px #fff8ea, 0 0 3px #fff8ea; pointer-events: none; }
 .pc-hot.empty svg, .pc-hot.out svg { opacity: .3; }
 .pc-hot.eq { border-color: var(--teal); box-shadow: inset 0 0 0 2px var(--teal); }
@@ -682,17 +688,73 @@ canvas.aiming { cursor: crosshair !important; }
   text-shadow: 0 0 3px #fff8ea, 0 0 3px #fff8ea, 0 0 3px #fff8ea; }
 .pc-plate .bar { width: 58px; height: 6px; margin: 2px auto 0; border: 1.5px solid var(--ink); border-radius: 4px; background: #e8d8b8; overflow: hidden; }
 .pc-plate .bar i { display: block; height: 100%; background: linear-gradient(#ef8a7a, #c8453a); }
-.pc-plate .warn { display: inline-block; color: #fff8ea; background: #c8453a; border: 2px solid var(--ink); border-radius: 50%; width: 22px; height: 22px; line-height: 19px; font: 900 16px/19px Georgia, serif; margin-bottom: 2px; animation: pc-warn .25s infinite alternate; }
+.pc-plate .warn { display: inline-block; color: #fff8ea; background: #c8453a; border: 2px solid var(--ink); border-radius: 50%; width: 22px; height: 22px; line-height: 19px; font: 900 16px/19px var(--game-font); margin-bottom: 2px; animation: pc-warn .25s infinite alternate; }
 @keyframes pc-warn { to { transform: scale(1.15); } }
 .pc-status { font-size: 12px !important; }
 .pc-status.slow { background: #d6e8ff; } .pc-status.poison { background: #e6d6f0; } .pc-status.stink { background: #e8dcb0; }
 .pc-magic-toggle { position: fixed; right: 10px; bottom: 82px; z-index: 23; pointer-events: auto; }
+
+.pc-veil.research { padding:10px 15px 96px; }
+.pc-veil.research .pc-panel { max-height:calc(100vh - 106px); max-height:calc(100dvh - 106px); }
+.pc-rtools { display:flex; align-items:center; justify-content:space-between; gap:6px; margin:6px 0; }
+.pc-rbench { position:relative; height:224px; border:1px solid #b99c70; border-radius:9px; background:repeating-linear-gradient(0deg,#77523408 0 1px,transparent 1px 5px),#eee0bd; box-shadow:inset 0 2px 5px #72513230; }
+.pc-rbench.is-over { outline:2px solid #8d7048; outline-offset:-3px; }
+.pc-rfield { position:absolute; inset:35px 45px; pointer-events:none; }
+.pc-rpiece { position:absolute; translate:-50% -50%; box-sizing:border-box; width:86px; height:66px; display:grid; place-content:center; justify-items:center; padding:2px; border:1px solid #9f7c52; border-radius:6px; background:#fff5dd; box-shadow:0 3px #b69362; color:inherit; font:inherit; font-size:12px; line-height:1.1; cursor:grab; touch-action:none; pointer-events:auto; user-select:none; }
+.pc-rpiece[aria-pressed=true] { outline:2px solid #785533; }
+.pc-rpiece.is-dragging { opacity:0; pointer-events:none; }
+.pc-rpiece.fused { animation:pc-rfuse .2s ease-out; }
+.pc-rpiece.repelled { animation:pc-rrepel .22s ease-out; }
+@keyframes pc-rfuse { from { transform:scale(.9); } }
+@keyframes pc-rrepel { 40% { transform:rotate(5deg); } 75% { transform:rotate(-3deg); } }
+.pc-rhint { margin:0; padding:16px; text-align:center; pointer-events:none; }
+.pc-rhistory { margin:4px 0; padding:0; list-style:none; font-size:12px; }
+.pc-rhistory strong { color:#715321; }
+.pc-rglyph { display:inline-grid; place-items:center; flex:none; width:35px; height:35px; border:1px solid #c7af86; border-top:3px solid var(--tint); border-radius:5px; box-sizing:border-box; background:#fbf4df; }
+.pc-rglyph svg { display:block; width:90%; height:90%; }
+.pc-rresult { font-size:13px; background:#f7ecd1; }
+.pc-rresult[data-result] { animation:pc-rstamp .24s ease-out; }
+@keyframes pc-rstamp { from { opacity:.35; } to { opacity:1; } }
+.pc-rfilter { display:grid; grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr)); gap:6px; margin:9px 0; }
+.pc-rfilter :is(input,select) { width:100%; min-width:0; min-height:40px; box-sizing:border-box; border:1px solid #b99c70; border-radius:6px; background:#fff9ea; color:#503724; padding:4px; font:inherit; }
+.pc-rlist { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,135px),1fr)); gap:6px; max-height:220px; overflow:auto; padding:3px; scrollbar-gutter:stable; }
+.pc-rcard { display:flex; align-items:center; text-align:left; gap:5px; min-width:0; padding:5px; color:#503724; background:#fff7e4; border:1px solid #c1a679; border-radius:6px; font:inherit; cursor:pointer; user-select:none; }
+.pc-rcard:hover, .pc-rcard:focus-visible { background:#f3e3bf; }
+.pc-rcard .pc-rglyph { touch-action:none; cursor:grab; }
+.pc-rcard small { display:block; font-size:11px; color:#70513a; }
+.pc-rghost { position:fixed; z-index:50; pointer-events:none; }
+.pc-rnotes { max-height:260px; overflow:auto; padding-inline-start:24px; }
+.pc-rnotes li { padding:6px 0; border-bottom:1px solid #d8c399; }
+.pc-rdiscover { position:fixed; inset:10px 0 96px; margin:auto; width:min(460px,calc(100% - 52px)); max-width:none; max-height:calc(100dvh - 126px); box-sizing:border-box; padding:0; color:var(--ink); background:#fff4d8; border:2px solid #9c754e; border-radius:14px; box-shadow:0 5px #ad8759,0 14px 36px #35231555; animation:pc-rreveal .28s ease-out; }
+.pc-rdiscover::backdrop { background:#34251966; }
+.pc-rdiscovery-paper { position:relative; overflow:hidden; display:grid; justify-items:center; gap:9px; padding:clamp(16px,4vw,32px); text-align:center; background:repeating-linear-gradient(0deg,#77523408 0 1px,transparent 1px 5px); }
+.pc-rdiscovery-paper .pc-rglyph { width:78px; height:78px; }
+.pc-rdiscovery-paper p { margin:0; }
+.pc-rdiscovery-kicker { color:#765024; font-weight:700; letter-spacing:.12em; }
+.pc-rdiscovery-stats { padding:8px 0; border-block:1px dashed #c9ad7e; font-size:13px; line-height:1.5; }
+.pc-rconfetti { position:absolute; top:64px; left:50%; width:7px; height:10px; background:#c69b4c; pointer-events:none; opacity:0; animation:pc-rpaper .58s ease-out; }
+.pc-rconfetti:nth-child(even) { background:#82a598; }
+@keyframes pc-rreveal { from { opacity:.45; transform:translateY(8px) scale(.96); } }
+@keyframes pc-rpaper { 20% { opacity:.8; } to { opacity:0; transform:translate(var(--x),var(--y)) rotate(var(--angle)); } }
+@media (min-width:900px) {
+  .pc-rworkspace { display:grid; grid-template-columns:minmax(0, 2fr) minmax(0, 3fr); gap:16px; align-items:start; }
+  .pc-rtable { grid-column:2; grid-row:1; }
+  .pc-rlibrary { grid-column:1; grid-row:1; }
+  .pc-rlist { max-height:min(280px,42vh); align-content:start; }
+}
+.pc-runknown { display:grid; place-items:center; width:100px; height:100px; margin:auto; color:#f4e4c6; border-radius:40% 45% 38% 41%; background:#665542; font-size:38px; }
+.pc-journal-page figure .pc-rglyph { width:94px; height:94px; }
+@media (max-width:460px) { .pc-veil.research .pc-panel { padding:10px; } .pc-magic-panel .pc-head { gap:4px; margin-bottom:6px; padding-bottom:5px; } .pc-magic-panel .pc-head h2 { font-size:18px; } .pc-rfilter { grid-template-columns:1fr 1fr; } .pc-rfilter input { grid-column:1/-1; } .pc-rlist { max-height:188px; align-content:start; } }
+@media (prefers-reduced-motion:reduce) { .pc-rresult[data-result], .pc-rpiece, .pc-rdiscover, .pc-rconfetti { animation:none !important; } }
+
 .pc-magic-panel { min-width: 0; overflow-wrap: anywhere; }
 .pc-magic-panel .pc-head, .pc-magic-tabs, .pc-magic-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pc-magic-panel .pc-head h2 { flex: 1 1 auto; }
 .pc-magic-panel details, .pc-magic-card { margin: 10px 0; padding: 10px; border: 1px solid #c9ad7e; border-radius: 8px; background: #fbf4e2; }
 .pc-magic-card h3 { margin: 0; color: var(--element); }
 .pc-magic-panel :is(select, summary), .pc-magic-panel button, .pc-magic-toggle { min-height: 40px; }
+.pc-magic-panel .pc-rhelp { margin:6px 0; padding:4px 8px; }
+.pc-rhelp summary { line-height:40px; cursor:pointer; }
 .pc-magic-panel select { max-width: 100%; font: inherit; color: var(--ink); background: var(--paper); }
 .pc-magic-tabs button { min-width: 40px; border-bottom: 3px solid var(--element); }
 .pc-magic-tabs [aria-pressed="true"] { background: var(--edge); color: var(--paper); }
@@ -722,7 +784,10 @@ canvas.aiming { cursor: crosshair !important; }
 .pc-magic-dotspace { min-height: 48px; }
 .pc-magic-cancel { grid-column: 1 / -1; justify-self: center; min-height: 40px; pointer-events: auto; touch-action: none; }
 .pc-hot .spell-rune, .pc-ghost .spell-rune { color: var(--element); font-size: 23px; }
-@media (max-width: 480px) and (pointer: coarse) {
+@media (max-width: 480px) {
+  .pc-hud { gap:5px; }
+  .pc-hud .pc-chip { padding:4px 7px; font-size:13px; gap:5px; white-space:nowrap; }
+  .pc-hud .pc-hp { width:60px; }
   .pc-ui .pc-hotbar { gap: 0; padding-inline: 0; }
   .pc-ui .pc-hot { box-sizing: border-box; width: min(40px, calc((100vw - 10px) / 9)); height: 42px; }
 }
@@ -761,7 +826,7 @@ canvas.aiming { cursor: crosshair !important; }
 .pc-bossbar .bn { font-weight: 800; font-size: 16px; letter-spacing: .1em; }
 .pc-bossbar .bn small { font-weight: 600; font-size: 12px; margin-left: 8px; color: #e8d8c0; letter-spacing: 0; }
 .pc-bossbar .bn small.warn { color: #ff9a8a; }
-.pc-bossbar .rk { display: inline-block; background: #c8453a; color: #fff; border: 1.5px solid #fff3dc; border-radius: 6px; padding: 0 6px; margin-right: 8px; font: 800 13px Georgia, serif; }
+.pc-bossbar .rk { display: inline-block; background: #c8453a; color: #fff; border: 1.5px solid #fff3dc; border-radius: 6px; padding: 0 6px; margin-right: 8px; font: 800 13px var(--game-font); }
 .pc-bossbar .hb { height: 12px; border: 2px solid #fff3dc; border-radius: 7px; background: #3a1a1a; overflow: hidden; margin-top: 4px; }
 .pc-bossbar .hb i { display: block; height: 100%; background: linear-gradient(#ff8a6a, #c8302a); transition: width .2s; }
 .pc-bossbar .hn { font-size: 11px; margin-top: 2px; color: #e8d8c0; }
@@ -777,9 +842,9 @@ canvas.aiming { cursor: crosshair !important; }
 .pc-ledger .hand-only { display: inline-flex; gap: 8px; align-items: center; }
 .pc-ledger.mode-keys .hand-only, .pc-ledger.mode-keys canvas.hand, .pc-ledger.mode-keys .read { display: none; }
 .pc-ledger.mode-hand input.kin { display: none; }
-.pc-ledger input.kin { width: 270px; max-width: 60vw; height: 60px; box-sizing: border-box; padding: 0 14px; font: 700 30px Georgia, serif; letter-spacing: .25em; color: #2a1a30; background: rgba(255,255,255,.8); border: 2px solid #b99a6a; border-radius: 8px; outline: none; }
+.pc-ledger input.kin { width: 270px; max-width: 60vw; height: 60px; box-sizing: border-box; padding: 0 14px; font: 700 30px var(--game-font); letter-spacing: .25em; color: #2a1a30; background: rgba(255,255,255,.8); border: 2px solid #b99a6a; border-radius: 8px; outline: none; }
 .pc-ledger input.kin:focus { border-color: var(--edge); background: #fff; box-shadow: 0 0 0 3px #f2d27a; }
-.pc-ledger input.kin::placeholder { font: 14px "Microsoft JhengHei", sans-serif; letter-spacing: 0; color: #b0987a; }
+.pc-ledger input.kin::placeholder { font: 14px var(--game-font); letter-spacing: 0; color: #b0987a; }
 .pc-ledger .line.ok input.kin { border-color: #6fa83a; background: #f2fae6; }
 .pc-ledger .line.bad input.kin { border-color: #c8453a; }
 .pc-ledger .paper { background: repeating-linear-gradient(0deg, #fffdf4 0 31px, #d8e4f0 31px 32px), #fffdf4; border: 2px solid #c9ad7e; border-radius: 6px; padding: 14px 16px 12px 46px; position: relative;
@@ -800,7 +865,7 @@ canvas.aiming { cursor: crosshair !important; }
 .pc-crumb { position: fixed; z-index: 60; pointer-events: none; border-radius: 1.5px; border: 1px solid rgba(58,36,18,.35); animation: pc-crumb .85s cubic-bezier(.2,.6,.4,1) forwards; }
 @keyframes pc-crumb { 0% { transform: translate(0, 0) rotate(0); opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)) rotate(var(--r)); opacity: 0; } }
 .pc-ledger .unit { font-weight: 700; font-size: 15px; }
-.pc-ledger .mark { font: 900 26px Georgia, serif; width: 28px; text-align: center; }
+.pc-ledger .mark { font: 900 26px var(--game-font); width: 28px; text-align: center; }
 .pc-ledger .line.ok .mark { color: #3f8a4a; } .pc-ledger .line.bad .mark { color: #c8453a; }
 .pc-ledger .line.ok canvas.hand { border-color: #6fa83a; background: #f2fae6; cursor: default; }
 .pc-ledger .line.bad canvas.hand { border-color: #c8453a; }
@@ -812,9 +877,9 @@ canvas.aiming { cursor: crosshair !important; }
 @keyframes pc-shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
 .pc-ledger .calc { background: linear-gradient(#7a5a8a, #5a4070); border: 3px solid var(--ink); border-radius: 16px; padding: 12px; box-shadow: 0 5px 0 #3a2440, 0 10px 18px rgba(30,15,30,.35); }
 .pc-ledger .cname { color: #f2e6ff; font-weight: 800; letter-spacing: .2em; font-size: 13px; text-align: center; margin-bottom: 6px; }
-.pc-ledger .disp { background: linear-gradient(#cfeff2, #9fd6dc); border: 2px solid var(--ink); border-radius: 8px; padding: 6px 10px; text-align: right; font: 700 26px/1.2 Georgia, monospace; color: #1e3a40; min-height: 32px; overflow: hidden; box-shadow: inset 0 2px 4px rgba(0,0,0,.2); }
+.pc-ledger .disp { background: linear-gradient(#cfeff2, #9fd6dc); border: 2px solid var(--ink); border-radius: 8px; padding: 6px 10px; text-align: right; font: 700 26px/1.2 var(--game-font); color: #1e3a40; min-height: 32px; overflow: hidden; box-shadow: inset 0 2px 4px rgba(0,0,0,.2); }
 .pc-ledger .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin-top: 10px; }
-.pc-ledger .keys button { cursor: pointer; border: 2px solid var(--ink); border-radius: 9px; background: #fbf4e2; font: 700 19px Georgia, serif; padding: 8px 0; box-shadow: 0 3px 0 var(--ink); }
+.pc-ledger .keys button { cursor: pointer; border: 2px solid var(--ink); border-radius: 9px; background: #fbf4e2; font: 700 19px var(--game-font); padding: 8px 0; box-shadow: 0 3px 0 var(--ink); }
 .pc-ledger .keys button:active, .pc-ledger .keys button.hit { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
 .pc-ledger .keys button.op { background: #e0b24a; } .pc-ledger .keys button.fn { background: #e8b8b0; } .pc-ledger .keys button.eq { background: #9fd07a; grid-row: span 2; }
 .pc-ledger .keys button.zero { grid-column: span 2; }
@@ -822,7 +887,7 @@ canvas.aiming { cursor: crosshair !important; }
 /* 睡覺：畫面暗下來 */
 .pc-sleep { position: fixed; inset: 0; z-index: 90; background: #1a1428; opacity: 0; transition: opacity .9s; display: grid; place-items: center; pointer-events: none; }
 .pc-sleep.on { opacity: 1; pointer-events: auto; }
-.pc-sleep div { color: #e8dcf2; font: 700 28px "Microsoft JhengHei", Georgia, serif; letter-spacing: .3em; }
+.pc-sleep div { color: #e8dcf2; font: 700 28px var(--game-font); letter-spacing: .3em; }
 /* 摺毛巾 */
 .pc-towel { display: grid; grid-template-columns: 220px 1fr; grid-template-rows: auto auto; gap: 14px 18px; align-items: center; }
 @media (max-width: 700px) { .pc-towel { grid-template-columns: 1fr; } }
@@ -840,7 +905,7 @@ canvas.aiming { cursor: crosshair !important; }
 .pc-cook { display: grid; grid-template-columns: 150px 1fr; gap: 14px 18px; }
 @media (max-width: 760px) { .pc-cook { grid-template-columns: 1fr; } .pc-cook .bins { flex-direction: row !important; align-items: center; } .pc-cook .bin { flex: 1; padding: 6px !important; } .pc-cook .bin .ic { font-size: 22px !important; } .pc-cook .slot { height: 120px !important; } .pc-cook .stove { grid-template-columns: 1fr !important; } }
 .pc-cook .bins { display: flex; flex-direction: column; gap: 10px; }
-.pc-cook .bin { font: 700 16px "Microsoft JhengHei", serif; color: #5a3a2a; background: #f3e2bc; border: 2px solid #a8804a; border-radius: 10px; padding: 10px 6px; cursor: pointer; box-shadow: 2px 3px 0 rgba(90,58,42,.25); }
+.pc-cook .bin { font: 700 16px var(--game-font); color: #5a3a2a; background: #f3e2bc; border: 2px solid #a8804a; border-radius: 10px; padding: 10px 6px; cursor: pointer; box-shadow: 2px 3px 0 rgba(90,58,42,.25); }
 .pc-cook .bin:hover { background: #fff3c4; transform: translateY(-1px); }
 .pc-cook .bin .ic { display: block; font-size: 30px; }
 .pc-cook .trash { font-size: 13px; color: #8a6a4a; text-align: center; }
@@ -963,13 +1028,17 @@ function bagPut(bag, proto, n = 1, limit = SLOTS) {
   }
   return true;
 }
-const ELEMENTS = {
+export const ELEMENTS = {
   木: { color: '#528040', rune: '❧' }, 水: { color: '#327daf', rune: '◈' },
   雷: { color: '#8554bd', rune: 'ϟ' }, 火: { color: '#bc4931', rune: '✦' },
   風: { color: '#338273', rune: '❋' }, 土: { color: '#976a40', rune: '◆' },
   金: { color: '#89732b', rune: '✧' },
 };
 const MAGIC = {
+  chain: { radius: 4.5, decay: 0.62, jumps: {
+    lightning: 2, sparkThread: 1, staticRing: 1, arcLance: 3,
+    stormSeal: 2, stormField: 2, thunderRail: 4,
+  } },
   counters: { 金: '木', 木: '土', 土: '水', 水: '火', 火: '金' },
   strong: 1.5, weak: 0.75, neutral: 1, namedWeakness: 1.5,
   defaultTalents: ['水', '風'], focusMax: 100, focusRegen: 8, regenDelay: 2,
@@ -978,7 +1047,7 @@ const MAGIC = {
   levels: [{ xp: 0, name: '初學', charge: 1.5, cycle: 2.0 }, { xp: 10, name: '入門', charge: 1.2, cycle: 1.8 },
     { xp: 30, name: '熟練', charge: 0.8, cycle: 1.6 }, { xp: 60, name: '高熟練', charge: 0.4, cycle: 1.4 }, { xp: 100, name: '精通', charge: 0, cycle: 1.2 }],
   minCooldown: 0.3, holdThreshold: 0.2,                         // 最低施放後冷卻；左鍵長短按門檻（秒）
-  castXP: 2, researchXP: 0, talentMul: 1.5,
+  castXP: 2, talentMul: 1.5,
   // 擅長屬性（第 09 節）：研究素材／費用倍率、學會時的初始熟練度（佔精通門檻的比例）、施法經驗、魔力消耗、魔法傷害
   talent: { yes: { mat: 1, fee: 1, initXP: 0.1, xp: 1.5, cost: 0.85, dmg: 1.1 }, no: { mat: 2, fee: 1.5, initXP: 0, xp: 1, cost: 1, dmg: 1 } },
   fireResist: { shellShield: 0.15, kingPlate: 0.25 }, fxTime: 0.45,
@@ -990,7 +1059,7 @@ const STATUS = {
   bind:  { normal: 2, boss: 0.7, control: true },                                   // 木：束縛（禁止移動，可原地攻擊）
   wet:   { normal: { secs: 3, slow: 0.15 }, boss: { secs: 2, slow: 0.05 } },        // 水：濕潤（移動速度降低）
   burn:  { secs: 3, every: 1, pct: 0.05 },                                           // 火：燃燒（每秒本次直接傷害 5%，共 15%）
-  knock: { heroWidths: 0.6, secs: 0.18, control: true },                             // 風：擊退（頭目不位移）
+  knock: { heroWidths: 1.05, secs: 0.42, control: true },                             // 風：擊退（頭目不位移）
   break: { normal: { secs: 3, pct: 0.10 }, boss: { secs: 3, pct: 0.05 } },          // 土：破甲（降低防禦數值）
   para:  { normal: 0.5, boss: 0, control: true },                                    // 電：麻痺（頭目免疫初階麻痺）
   pierce: 0.10,                                                                      // 金：穿透（本次忽略 10% 有效防禦）
@@ -1002,7 +1071,7 @@ const STATUS = {
 const MONSTER_DEF = { blue: 1, teal: 1, metal: 3, spirit: 0, baby: 2, bear: 4, king: 8, spider: 5 };
 for (const [k, D] of [...Object.entries(FOES), ...Object.entries(BOSS_DEF)]) D.def ??= MONSTER_DEF[k] ?? 0;
 const WEAPON_ATTACK = { staffReach: 2.6 };                     // 法杖近身敲擊的距離
-const SPELLS = {
+export const SPELLS = {
   vine: { name: '藤蔓纏繞', element: '木', kind: 'area', damage: 22, radius: 2.4, range: 10, cost: 16, cd: 4, travel: { delay: 0.35 },
     research: { material: 'moonHerb', amount: 1, trials: 2, note: '藤蔓會沿著水氣聚攏，能纏住一般魔物並短暫阻止牠移動。' }, effect: 'bind' },
   waterBolt: { name: '水彈', element: '水', kind: 'area', damage: 24, radius: 1.8, range: 12, cost: 14, cd: 3, travel: { speed: 22 },
@@ -1020,8 +1089,13 @@ const SPELLS = {
   herbPull: { name: '微風採集', element: '風', kind: 'gather', radius: 1.8, range: 8, cost: 10, cd: 3, travel: { delay: 0.3 },
     research: { material: 'moonHerb', amount: 1, trials: 2, note: '微風能托起成熟的月露薄荷與落點附近的物品，有空位便可收進背包。' } },
 };
-// 每項魔法補上研究階級資料（第 10 節：目前全部是初階；中階以上的前置條件欄位先保留）與研究費用（尚無費用系統＝0，只保留倍率）
-for (const s of Object.values(SPELLS)) { s.tier ??= '初階'; s.prereq ??= null; s.needLevel ??= null; s.unlock ??= null; s.research.fee ??= 0; }
+for (const spell of Object.values(SPELLS)) Object.assign(spell, { tier: '初階', rank: 1 });
+Object.assign(SPELLS, EXTRA_SPELLS);
+export const renewableMaterials = () => ['moonHerb', ...new Set(
+  [...Object.values(FOES), ...Object.values(BOSS_DEF)].flatMap((foe) => foe.drops.filter(([, chance]) => chance > 0).map(([id]) => id)),
+)].filter((id) => Object.hasOwn(MATERIALS, id) && ITEMS[id]?.type === 'material');
+const combinationLogKeys = new Map(RECIPES9.map((r) => [pairKey(r.a, r.b, r.ordered), r.id]));
+for (const id of Object.keys(SPELLS)) combinationLogKeys.set(pairKey('s:' + id, 's:' + id), id);
 const spellOf = (id) => Object.hasOwn(SPELLS, id) ? SPELLS[id] : null;
 const elementMul = (atk, def) => {
   const parts = Array.isArray(atk) ? atk : [atk];
@@ -1031,7 +1105,7 @@ const elementMul = (atk, def) => {
 // 魔法羅盤：三組配置 × 7 格（只存技能 id 引用，可空白、可重複）；selected＝目前選擇的魔法
 const WHEEL_PAGES = 3, WHEEL_SLOTS = 7;
 const freshWheel = () => ({ pages: Array.from({ length: WHEEL_PAGES }, () => Array(WHEEL_SLOTS).fill(null)), page: 0 });
-const freshMagic = () => ({ talents: [...MAGIC.defaultTalents], talentsChosen: false, records: {}, selected: null, wheel: freshWheel() });
+const freshMagic = () => ({ talents: [...MAGIC.defaultTalents], talentsChosen: false, records: {}, combinations: [], failedCombinations: {}, selected: null, wheel: freshWheel() });
 const cleanMagic = (magic) => {
   const m = freshMagic();
   const talents = Array.isArray(magic?.talents) && [...new Set(magic.talents.filter((e) => Object.hasOwn(ELEMENTS, e)))];
@@ -1041,11 +1115,19 @@ const cleanMagic = (magic) => {
   }
   for (const [id, spell] of Object.entries(SPELLS)) {
     const r = magic?.records?.[id];
-    if (r) m.records[id] = {
-      trials: Number.isFinite(r.trials) ? Math.max(0, Math.min(spell.research.trials, Math.floor(r.trials))) : 0,
+    if (r && typeof r === 'object') m.records[id] = {
+      trials: Number.isFinite(r.trials) ? Math.max(0, Math.min(spell.research.trials ?? 0, Math.floor(r.trials))) : 0,
       xp: Number.isFinite(r.xp) ? Math.max(0, Math.min(MAGIC.levels.at(-1).xp, Math.floor(r.xp))) : 0,
       mastered: r.mastered === true,
     };
+  }
+  if (Array.isArray(magic?.combinations)) m.combinations = [...new Set(magic.combinations.filter((key) => m.records[combinationLogKeys.get(key)]?.mastered === true))];
+  for (const [key, clue] of Object.entries(magic?.failedCombinations || {})) {
+    const cards = key.split(/[+>]/);
+    if (cards.length === 2 && cards.every((card) => cardElement(card, SPELLS)) &&
+        !findRecipe(...cards) && !combinationLogKeys.has(key) &&
+        key === pairKey(...cards, !!findRecipe(cards[1], cards[0])?.ordered) &&
+        typeof clue === 'string' && clue.trim()) m.failedCombinations[key] = clue;
   }
   const known = (id) => typeof id === 'string' && !!m.records[id]?.mastered;
   m.selected = known(magic?.selected) ? magic.selected : null;
@@ -1069,7 +1151,7 @@ function recordPossessions(st) {
   }
   if (st.dimensionBox) st.journal.item.dimensionBox = true;
 }
-const SAVE_VERSION = 8;
+const SAVE_VERSION = 9;
 const MIGRATIONS = [
   { to: 2, note: '更新第 1 階段：玩家設定（文書模式、腳步聲音量）', run: (st) => { st.settings = { docMode: 'hand', stepVol: 0.5, ...(st.settings || {}) }; } },
   { to: 3, note: '更新第 2 階段：時間倍率 12（日期、時間、租期、任務原樣保留）、死亡與復活、最後到訪城鎮', run: (st) => { st.lastTown = st.lastTown || '風鈴鎮'; st.revive = st.revive || null; } },
@@ -1102,6 +1184,9 @@ const MIGRATIONS = [
       st.claimed[q.def.tpl] = Math.max(st.claimed[q.def.tpl] || 0, q.def.day);
     }
     if (st.board) st.board.list = st.board.list.filter((q) => st.claimed[q.tpl] !== st.board.day && !(q.once && st.done[q.tpl]));
+  } },
+  { to: 9, note: '自由組合研究，舊實驗次數保留為首次發現的素材折抵', run: (st) => {
+    st.magic = { ...freshMagic(), ...st.magic, combinations: [] };
   } },
 ];
 // 1～9 快捷欄可放的東西（第 04 節）：已學會的魔法、食品、藥水類；魔石、裝備、素材不可放
@@ -1460,7 +1545,11 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const itElement = (id) => Object.hasOwn(ELEMENTS, ITEMS[id].elem) ? ITEMS[id].elem : null;
 
   // ---- 魔法研究與施法 -----------------------------------------------------------------------------------------------
-  let researchElement = MAGIC.defaultTalents[0], researchTab = 'study', pickedSpell = null;
+  let researchTab = 'study', pickedSpell = null;
+  let researchSection = 'cards', researchElement = '', researchSource = '', researchQuery = '';
+  const researchDeskLimit = 6;
+  let researchDesk = [], researchRecent = [], researchResult = null, discovery = null;
+  let researchSelected = null, nextResearchCard = 0;
   const spellRecord = (id) => st.magic.records[id] || { trials: 0, xp: 0, mastered: false };
   const capXP = () => MAGIC.levels.at(-1).xp;
   const proficiency = (id) => {
@@ -1472,37 +1561,78 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const isTalent = (element) => st.magic.talents.includes(element);
   const talentOf = (element) => (isTalent(element) ? MAGIC.talent.yes : MAGIC.talent.no);
   const spellCost = (id) => Math.max(1, Math.round(SPELLS[id].cost * talentOf(SPELLS[id].element).cost));
-  const spellDamage = (id) => Math.round((SPELLS[id].damage + stats().mag) * talentOf(SPELLS[id].element).dmg);
-  const researchNeed = (id) => {
-    const s = SPELLS[id], t = talentOf(s.element);
-    return { material: s.research.material, amount: Math.ceil(s.research.amount * t.mat), fee: Math.round((s.research.fee || 0) * t.fee), feeMul: t.fee, initXP: Math.round(capXP() * t.initXP) };
-  };
+  const spellDamage = (id) => SPELLS[id].damage ? Math.round((SPELLS[id].damage + stats().mag) * talentOf(SPELLS[id].element).dmg) : 0;
   const gainXP = (spell, xp, amount) => Math.min(capXP(), xp + Math.round(amount * talentOf(spell.element).xp));
-  const canStudy = () => !dying && !!H.hero && (!!world.inside || H.hero.group.position.x > TOWN_EDGE_X);
-  const researchBlock = (id) => {
-    const spell = spellOf(id);
-    if (!spell || mode !== 'research' || !canStudy()) return '請在城鎮安全區進行實驗';
-    if (learned(st.magic, id)) return '已掌握這項魔法';
-    const { material, amount, fee } = researchNeed(id);
-    if (count(material) < amount) return `還缺 ${ITEMS[material].name} ×${amount - count(material)}`;
-    return st.money < fee ? `研究費用不足（需要 ${moneyText(fee)}）` : '';
+  const canStudy = () => !dying && !sleeping && !!H.hero;
+  const researchHas = (key) => {
+    if (!cardElement(key, SPELLS)) return false;
+    const id = key.slice(2);
+    if (key.startsWith('m:')) return count(id) > 0;
+    return key.startsWith('e:') || learned(st.magic, id);
   };
-  const studySpell = (id) => {
-    const reason = researchBlock(id);
-    if (reason) return { ok: false, reason };
-    const spell = SPELLS[id], { trials, note } = spell.research, need = researchNeed(id);
-    const previous = spellRecord(id), progress = previous.trials + 1, mastered = progress >= trials;
-    // 實驗本身不加熟練度；學會時給初始熟練度（擅長 10%、非擅長 0%），既有的熟練度只會保留、不會被降低
-    const record = { trials: progress, xp: mastered ? Math.max(previous.xp, need.initXP) : previous.xp, mastered };
-    const magic = { ...st.magic, records: { ...st.magic.records, [id]: record } };
-    const bag = craftBagAfter({ [need.material]: need.amount }), money = st.money - need.fee;
+  const researchName = (key) => {
+    const id = key.slice(2);
+    return key.startsWith('e:') ? id + '元素' : key.startsWith('m:') ? ITEMS[id].name : SPELLS[id].name;
+  };
+  const recipeCosts = (r) => {
+    const spell = SPELLS[r.id], talent = talentOf(spell.element), materials = {};
+    for (const key of [r.a, r.b]) if (key.startsWith('m:')) {
+      const id = key.slice(2);
+      materials[id] = (materials[id] || 0) + Math.ceil(talent.mat);
+    }
+    const previous = spellRecord(r.id);
+    if (!previous.mastered && previous.trials && Object.hasOwn(materials, spell.research.material)) {
+      const id = spell.research.material;
+      materials[id] = Math.max(0, materials[id] - previous.trials * RESEARCH.legacyDiscount);
+    }
+    return { materials, fee: Math.round(RESEARCH.fee[spell.rank - 1] * talent.fee),
+      initXP: Math.round(capXP() * talent.initXP) };
+  };
+  function researchPreview(a, b) {
+    if (!researchHas(a) || !researchHas(b)) return { kind: 'blocked', reason: '請放入兩張已取得的卡片。' };
+    if (a === b && a.startsWith('m:') && count(a.slice(2)) < 2) return { kind: 'blocked', reason: '背包中沒有第二份素材。' };
+    if (a === b && a.startsWith('s:')) {
+      const id = a.slice(2), key = pairKey(a, b), xp = spellRecord(id).xp;
+      const after = gainXP(SPELLS[id], xp, RESEARCH.refineXP);
+      if (st.magic.combinations.includes(key) || after === xp) return { kind: 'known', key, id, reason: '這項術式已校準，或熟練度已達上限。' };
+      return { kind: 'refine', key, id, xp: after - xp, fee: Math.round(RESEARCH.refineFee * talentOf(SPELLS[id].element).fee) };
+    }
+    const r = findRecipe(a, b);
+    if (!r) {
+      const key = pairKey(a, b, !!findRecipe(b, a)?.ordered);
+      const clue = st.magic.failedCombinations[key];
+      return { kind: 'failure', key, fee: clue ? 0 : RESEARCH.failedFee, reason: clue || researchHint(a, b, SPELLS) };
+    }
+    const { id } = r, key = pairKey(r.a, r.b, r.ordered);
+    if (st.magic.combinations.includes(key)) return { kind: 'known', key, id, reason: '已記在研究筆記中，未消耗任何物品。' };
+    if (learned(st.magic, id)) return { kind: 'recorded', key, id, fee: 0, reason: '已掌握這項魔法，將這條路徑補記進筆記。' };
+    return { kind: 'discovery', key, id, ...recipeCosts(r) };
+  }
+  function combineResearch(a, b) {
+    const result = researchPreview(a, b);
+    if (mode !== 'research' || !canStudy()) return { ok: false, kind: 'blocked', reason: '請先開啟魔法研究。' };
+    if (result.kind === 'blocked') return { ok: false, ...result };
+    const fee = result.fee ?? 0;
+    const materials = result.materials ?? {};
+    const missing = Object.entries(materials).filter(([id, n]) => count(id) < n);
+    if (missing.length) return { ok: false, kind: 'blocked',
+      reason: '素材不足，還需要 ' + missing.map(([id, n]) => `${ITEMS[id].name} ×${n - count(id)}`).join('、') + '。' };
+    if (result.kind === 'known' || (result.kind === 'failure' && fee === 0)) return { ok: true, ...result };
+    if (st.money < fee) return { ok: false, kind: 'blocked', reason: `研究費用不足，需要 ${moneyText(fee)}。` };
+
+    const { id, key } = result;
+    const records = { ...st.magic.records };
+    if (result.kind === 'discovery') records[id] = { ...spellRecord(id), xp: Math.max(spellRecord(id).xp, result.initXP), mastered: true };
+    if (result.kind === 'refine') records[id] = { ...spellRecord(id), xp: spellRecord(id).xp + result.xp };
+    const magic = { ...st.magic, records };
+    if (result.kind === 'failure') magic.failedCombinations = { ...magic.failedCombinations, [key]: result.reason };
+    else magic.combinations = [...magic.combinations, key];
+    const bag = Object.keys(materials).length ? craftBagAfter(materials) : st.bag, money = st.money - fee;
     try { localStorage.setItem(SAVE, JSON.stringify({ ...st, bag, money, magic })); }
-    catch { return { ok: false, reason: '存檔寫入失敗，素材已保留' }; }
-    Object.assign(st, { bag, money, magic });
-    hud(); reRender();
-    toast(mastered ? `已掌握「${spell.name}」${need.initXP ? `（擅長屬性：初始熟練度 ${need.initXP}）` : ''}，可配置到快捷欄或魔法羅盤` : `實驗 ${progress}/${trials}。${note}`);
-    return { ok: true, mastered };
-  };
+    catch { return { ok: false, kind: 'blocked', reason: '存檔寫入失敗，素材與費用已保留。' }; }
+    Object.assign(st, { bag, money, magic }); hud();
+    return { ok: true, ...result };
+  }
   const chooseTalents = (talents) => {
     if (mode !== 'research' || !canStudy() || st.magic.talentsChosen ||
         !Array.isArray(talents) || talents.length !== MAGIC.defaultTalents.length ||
@@ -1512,56 +1642,134 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     catch { toast('存檔寫入失敗，天賦尚未確認'); return false; }
     st.magic = magic; reRender(); toast(`已確認擅長屬性：${talents.join('、')}`); return true;
   };
-  const spellIcon = (id) => (UIART?.SPELL_ICONS?.[id]) || `<span class="spell-rune" style="--element:${ELEMENTS[SPELLS[id].element].color}">${ELEMENTS[SPELLS[id].element].rune}</span>`;
-  const pctTxt = (v) => `${Math.round(v * 100)}%`;
-  function researchStudyView() {
-    const elements = Object.entries(ELEMENTS);
-    const tabs = elements.map(([e, def]) => `<button class="pc-btn alt" data-research-tab="${e}" aria-pressed="${e === researchElement}" style="--element:${def.color}">${def.rune} ${e}${isTalent(e) ? '★' : ''}</button>`).join('');
-    const cards = Object.entries(SPELLS).filter(([, s]) => s.element === researchElement).map(([id, s]) => {
-      const r = spellRecord(id), p = proficiency(id), req = s.research, known = learned(st.magic, id), t = talentOf(s.element), need = researchNeed(id);
-      const bound = st.hot.indexOf(id), reason = researchBlock(id), have = count(need.material);
-      const slots = st.hot.map((old, i) => `<option value="${i}" ${i === (bound >= 0 ? bound : st.hot.indexOf(null)) ? 'selected' : ''}>${i + 1}　${(spellOf(old) || ITEMS[old])?.name || '空白'}</option>`).join('');
-      return `<article class="pc-magic-card" style="--element:${ELEMENTS[s.element].color}">
-        <h3>${s.name}　<small>${s.tier}・${isTalent(s.element) ? '擅長屬性' : '非擅長屬性'}</small></h3>
-        <p>${known ? '已掌握' : '尚未掌握'}・實驗 ${r.trials}/${req.trials}・熟練「${p.stage}」（${p.xp}${p.next === null ? '，已達上限' : ` / ${p.next}`}）</p>
-        <p>${s.kind === 'gather' ? '採集月露薄荷與拾取落點物品' : `傷害 ${spellDamage(id)}${t.dmg !== 1 ? `（含擅長加成 ${pctTxt(t.dmg)}）` : ''}`}・魔力 ${spellCost(id)}${t.cost !== 1 ? `（${pctTxt(t.cost)}）` : ''}・${p.charge ? `詠唱 ${p.charge} 秒` : '精通：免詠唱'}・施放後冷卻 ${Math.max(MAGIC.minCooldown, p.cycle - p.charge).toFixed(1)} 秒・射程 ${s.range}</p>
-        <p>熟練成長 ${pctTxt(t.xp)}${s.effect ? `・附加效果：${{ bind: '束縛', wet: '濕潤', burn: '燃燒', knock: '擊退', break: '破甲', para: '麻痺', pierce: '穿透' }[s.effect]}` : ''}</p>
-        ${r.trials ? `<p>觀察筆記　${req.note}</p>` : ''}
-        ${known ? `<div class="pc-magic-actions"><label>快捷鍵 <select data-spell-slot aria-label="選擇${s.name}的快捷鍵">${slots}</select></label>
-          <button class="pc-btn" data-spell-bind="${id}">配置</button></div>`
-          : `<p>每次實驗：${ITEMS[need.material].name} ×${need.amount}（基礎 ${req.amount}×${pctTxt(t.mat)}；持有 ${have}${have < need.amount ? `，還缺 ${need.amount - have}` : ''}）・研究費用 ${need.fee ? moneyText(need.fee) : '0'}（倍率 ${pctTxt(need.feeMul)}）・學會時初始熟練度 ${need.initXP}（${pctTxt(t.initXP)}）</p>
-          <div class="pc-magic-actions"><button class="pc-btn" data-research-study="${id}" ${reason ? 'disabled' : ''}>投入素材並實驗</button><span>${reason}</span></div>`}
-      </article>`;
+  const spellIcon = (id) => SPELL_ICONS[id] || `<span class="spell-rune" style="--element:${ELEMENTS[SPELLS[id].element].color}">${ELEMENTS[SPELLS[id].element].rune}</span>`;
+  const researchEscape = (value) => value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const researchArt = (key) => key.startsWith('m:') ? iconSVG(ITEMS[key.slice(2)]) :
+    key.startsWith('e:') ? ELEMENT_ICONS[key.slice(2)] : spellIcon(key.slice(2));
+  const researchGlyph = (key) => `<span class="pc-rglyph" style="--tint:${ELEMENTS[cardElement(key, SPELLS)].color}">${researchArt(key)}</span>`;
+  const spellDetails = (id) => {
+    const s = SPELLS[id], p = proficiency(id);
+    const effect = s.kind === 'heal' ? `回復 ${s.power} 生命` : s.kind === 'ward' ? `吸收 ${s.power} 傷害，維持 ${s.duration} 秒` :
+      s.kind === 'gather' ? '採集月露薄荷與拾取物品' :
+        `傷害 ${spellDamage(id)}${s.kind === 'pulse' ? '／次，共三次' : s.kind === 'line' ? '・直線貫穿' : ''}${s.effect ? '・' + (STATUS.label[s.effect] || '穿透') : ''}`;
+    const jumps = MAGIC.chain.jumps[id];
+    const chain = jumps ? `・可連鎖 ${jumps} 跳，每跳傷害遞減` : '';
+    return `${s.tier}・${s.element}${isTalent(s.element) ? '・擅長' : ''}・${effect}${chain}・魔力 ${spellCost(id)}・熟練 ${p.stage}（${p.xp}）・${p.charge ? `詠唱 ${p.charge} 秒` : '免詠唱'}・冷卻 ${spellCooldownOf(id).toFixed(1)} 秒${s.range ? `・射程 ${s.range}` : '・自身'}`;
+  };
+  const researchList = () => {
+    const keys = [...Object.keys(ELEMENTS).map((e) => 'e:' + e),
+      ...Object.keys(MATERIALS).filter((id) => count(id)).map((id) => 'm:' + id),
+      ...Object.keys(SPELLS).filter((id) => learned(st.magic, id)).map((id) => 's:' + id)];
+    const query = researchQuery.trim().toLocaleLowerCase();
+    return keys.filter((key) => (!researchElement || cardElement(key, SPELLS) === researchElement) &&
+      (!researchSource || key.startsWith(researchSource)) && (!query || researchName(key).toLocaleLowerCase().includes(query)))
+      .map((key) => {
+        const id = key.slice(2), material = key.startsWith('m:'), spell = key.startsWith('s:');
+        const detail = material ? MATERIALS[id][1] : spell ? spellDetails(id) : '可重複使用';
+        return `<button type="button" class="pc-rcard" data-r-card="${key}" title="${detail}">${researchGlyph(key)}
+          <span><b>${researchName(key)}${material ? ' ×' + count(id) : ''}</b><small>${spell ? proficiency(id).stage + '・' + SPELLS[id].tier : detail}</small></span></button>`;
+      }).join('') || '<p>沒有符合的卡片。</p>';
+  };
+  const researchNotebook = () => {
+    const notes = [...st.magic.combinations].reverse().map((key) => {
+      const cards = key.split(/[+>]/), id = findRecipe(...cards)?.id || cards[0].slice(2);
+      if (!learned(st.magic, id)) return '';
+      return `<li>${cards.map(researchName).join(key.includes('>') ? ' 先於 ' : ' ＋ ')} → ${SPELLS[id].name}${cards[0] === cards[1] && cards[0].startsWith('s:') ? '（已校準）' : ''}</li>`;
     }).join('');
-    const options = (chosen) => elements.map(([e]) => `<option ${e === chosen ? 'selected' : ''}>${e}</option>`).join('');
-    return `<p>擅長屬性　${st.magic.talents.join('、')}（★）・研究素材 ${pctTxt(MAGIC.talent.yes.mat)}／非擅長 ${pctTxt(MAGIC.talent.no.mat)}・熟練成長 ${pctTxt(MAGIC.talent.yes.xp)}・魔力消耗 ${pctTxt(MAGIC.talent.yes.cost)}・魔法傷害 ${pctTxt(MAGIC.talent.yes.dmg)}</p>
-      ${!st.magic.talentsChosen && canStudy() ? `<details><summary>確認擅長屬性（僅一次）</summary><div class="pc-magic-actions">
-        ${st.magic.talents.map((e, i) => `<label>擅長 ${i + 1} <select data-talent>${options(e)}</select></label>`).join('')}
-        <button class="pc-btn" data-talent-confirm>確認兩種擅長屬性</button></div></details>` : ''}
-      <div class="pc-magic-tabs" aria-label="研究屬性">${tabs}</div>${cards}`;
+    const legacy = Object.entries(st.magic.records).filter(([, r]) => r.trials && !r.mastered).map(([id, r]) =>
+      `<li>${SPELLS[id].element}系舊實驗 ×${r.trials}・${SPELLS[id].research.note}</li>`).join('');
+    const failures = Object.entries(st.magic.failedCombinations).reverse().map(([key, clue]) =>
+      `<li>${key.split(/[+>]/).map(researchName).join(key.includes('>') ? ' 先於 ' : ' ＋ ')} → 已試過・未成形<br>${researchEscape(clue)}</li>`).join('');
+    return `<p>通常兩張卡可交換。少數導流術式要先置入載體。每項魔法可用兩張同名卡校準一次。</p>
+      ${notes || failures || legacy ? `<ul class="pc-rnotes">${notes}${failures}${legacy}</ul>` : '<p>試過的組合會記在這裡。</p>'}`;
+  };
+  const researchPiece = (key) => researchGlyph(key) + `<span>${researchName(key)}${key.startsWith('m:') ? ' ×' + count(key.slice(2)) : ''}</span>`;
+  function researchDiscoveryView({ id }) {
+    const spell = SPELLS[id];
+    const paper = [[-98, -12, -45], [-75, 34, 55], [-53, -28, -30], [54, -25, 70], [76, 34, -65], [98, 0, 45]];
+    return `<dialog class="pc-rdiscover" data-r-discovery aria-labelledby="pc-rdiscovery-title" aria-describedby="pc-rdiscovery-note pc-rdiscovery-stats">
+      <div class="pc-rdiscovery-paper">
+        ${paper.map(([x, y, angle]) => `<i class="pc-rconfetti" aria-hidden="true" style="--x:${x}px;--y:${y}px;--angle:${angle}deg"></i>`).join('')}
+        <p class="pc-rdiscovery-kicker">✧ 新發現</p>
+        ${researchGlyph('s:' + id)}
+        <h2 id="pc-rdiscovery-title">${spell.name}</h2>
+        <p id="pc-rdiscovery-note">${spell.research.note}</p>
+        <p class="pc-rdiscovery-stats" id="pc-rdiscovery-stats">${spellDetails(id)}</p>
+        <button type="button" class="pc-btn" data-r-dismiss autofocus>收進圖鑑</button>
+      </div>
+    </dialog>`;
+  }
+  function researchStudyView() {
+    const options = (chosen) => Object.keys(ELEMENTS).map((e) => `<option ${e === chosen ? 'selected' : ''}>${e}</option>`).join('');
+    return `<div class="pc-rlab">
+      <div class="pc-magic-tabs"><button class="pc-btn ${researchSection === 'cards' ? '' : 'alt'}" data-r-section="cards">組合桌</button><button class="pc-btn ${researchSection === 'notes' ? '' : 'alt'}" data-r-section="notes">研究筆記</button></div>
+      ${researchSection === 'notes' ? researchNotebook() : `<div class="pc-rworkspace">
+      <div class="pc-rtable">
+      <div class="pc-rtools"><span aria-live="polite">桌面 ${researchDesk.length}／${researchDeskLimit}</span>
+        <button class="pc-btn alt" data-r-clear ${researchDesk.length ? '' : 'disabled'}>清空桌面</button></div>
+      <div class="pc-rbench" data-r-drop aria-label="研究桌面">
+        ${!researchDesk.length ? `<p class="pc-rhint">拖曳圖示放上桌面，疊卡或點選兩張卡組合。</p>` : ''}
+        <div class="pc-rfield">${researchDesk.map(({ key, uid, x, y, anim }) =>
+          `<button type="button" class="pc-rpiece ${anim || ''}" data-r-piece="${uid}" data-r-key="${key}"
+            aria-pressed="${researchSelected === uid}" style="left:${x * 100}%;top:${y * 100}%">${researchPiece(key)}</button>`).join('')}</div>
+      </div>
+      <ol class="pc-rhistory" aria-label="最近反應">${researchRecent.map(({ reaction, kind }) =>
+        `<li>${reaction}${kind === 'discovery' ? ' <strong>NEW</strong>' : ''}</li>`).join('')}</ol>
+      <div class="pc-rresult" role="status" ${researchResult ? `data-result="${researchResult.kind}"` : ''}>${researchResult?.message || ''}</div>
+      </div>
+      <div class="pc-rlibrary">
+      <div class="pc-rfilter">
+        <input type="search" aria-label="搜尋素材" placeholder="搜尋素材" value="${researchEscape(researchQuery)}" data-r-search>
+        <select data-r-element aria-label="篩選屬性"><option value="">全部屬性</option>${options(researchElement)}</select>
+        <select data-r-source aria-label="素材來源">${[['', '所有素材'], ['e:', '元素'], ['m:', '背包素材'], ['s:', '已發現魔法']].map(([k, label]) =>
+          `<option value="${k}" ${k === researchSource ? 'selected' : ''}>${label}</option>`).join('')}</select>
+      </div>
+      <div class="pc-rlist" aria-label="研究卡片" data-r-list>${researchList()}</div>
+      </div></div>${discovery ? researchDiscoveryView(discovery) : ''}`}
+      <details><summary>擅長屬性・${st.magic.talents.join('、')}</summary>
+        <p>首次失敗收 ${moneyText(RESEARCH.failedFee)}，重試已記錄的組合免費。發現時才消耗投入的素材。初／中／高階工費分別為 ${RESEARCH.fee.map(moneyText).join('、')}，校準工費 ${moneyText(RESEARCH.refineFee)}（皆為基礎值）。</p>
+        <p>擅長消耗 1 倍素材與費用，初始熟練度 10。其他屬性消耗 2 倍素材與 1.5 倍費用，初始熟練度 0。擅長施法熟練成長 150%、魔力消耗 85%、傷害 110%。</p>
+        ${!st.magic.talentsChosen && canStudy() ? `<div class="pc-magic-actions">${st.magic.talents.map((e, i) =>
+          `<label>擅長 ${i + 1} <select data-talent>${options(e)}</select></label>`).join('')}
+          <button class="pc-btn" data-talent-confirm>確認兩種擅長屬性</button></div>` : ''}
+      </details>
+    </div>`;
   }
   // 「魔法配置」分頁（第 07 節）：已學會魔法清單、三組羅盤配置、1～9 快捷欄；拖曳、交換、右鍵解除、點選後點格子
+  let cfgElement = '', cfgTier = '', cfgQuery = '';
+  function configList() {
+    const query = cfgQuery.trim().toLowerCase();
+    return Object.entries(SPELLS).filter(([id, spell]) => learned(st.magic, id) &&
+      (!cfgElement || spell.element === cfgElement) && (!cfgTier || spell.tier === cfgTier) &&
+      (!query || spell.name.toLowerCase().includes(query))).map(([id, spell]) =>
+      `<button class="pc-wcfg-spell ${pickedSpell === id ? 'picked' : ''}" data-spell="${id}" aria-pressed="${pickedSpell === id}" draggable="true">${spellIcon(id)}<b>${spell.name}</b><small>${spell.element}・${spell.tier}・${proficiency(id).stage}</small></button>`).join('')
+      || '<p class="pc-empty">沒有符合條件的已學魔法。</p>';
+  }
   function researchConfigView() {
-    const known = Object.keys(SPELLS).filter((id) => learned(st.magic, id));
-    const cell = (id) => (id ? `${spellIcon(id)}<span>${SPELLS[id].name}</span>` : '<span class="plus">＋</span>');
-    const list = known.length ? known.map((id) => { const p = proficiency(id);
-      return `<button class="pc-wcfg-spell ${pickedSpell === id ? 'picked' : ''}" data-spell="${id}" draggable="true">${spellIcon(id)}<b>${SPELLS[id].name}</b><small>${SPELLS[id].element}・${p.stage}${isTalent(SPELLS[id].element) ? '・擅長' : ''}</small></button>`; }).join('')
-      : '<div class="pc-empty">還沒有學會的魔法。先到「研究」分頁做實驗吧。</div>';
+    const cell = (id) => (id ? `${spellIcon(id)}<span>${SPELLS[id].name}</span>` : '<span class="plus">?</span>');
+    const options = (keys, selected) => keys.map((key) =>
+      `<option ${key === selected ? 'selected' : ''}>${key}</option>`).join('');
     const pages = st.magic.wheel.pages.map((row, p) => `<div class="pc-wcfg-page" data-page="${p}"><h4>配置 ${['Ⅰ', 'Ⅱ', 'Ⅲ'][p]}${st.magic.wheel.page === p ? '（目前）' : ''}</h4>
-      <div class="pc-wcfg-slots">${row.map((id, i) => `<div class="pc-wcfg-slot ${id ? '' : 'empty'}" data-page="${p}" data-slot="${i}" draggable="${!!id}" title="${id ? '右鍵解除' : '空白'}">${cell(id)}</div>`).join('')}</div></div>`).join('');
+      <div class="pc-wcfg-slots">${row.map((id, i) => `<div class="pc-wcfg-slot ${id ? '' : 'empty'}" data-page="${p}" data-slot="${i}" draggable="${!!id}" title="${id ? SPELLS[id].name + '（右鍵解除）' : '空白'}">${cell(id)}</div>`).join('')}</div></div>`).join('');
     const hot = `<div class="pc-wcfg-hot">${st.hot.map((id, i) => `<div class="pc-wcfg-hslot ${id ? '' : 'empty'}" data-hot="${i}" draggable="${!!(id && spellOf(id))}"><b>${i + 1}</b>${id ? (spellOf(id) ? cell(id) : `${iconSVG(ITEMS[id])}<span>${ITEMS[id].name}</span>`) : '<span class="plus">＋</span>'}</div>`).join('')}</div>`;
-    return `<div class="pc-wheelcfg"><p>點一個魔法再點格子、或直接拖曳到羅盤格／快捷欄；格子之間可以拖曳交換；右鍵解除配置。配置只是引用同一個魔法：熟練度、冷卻與魔力消耗共用。自動儲存。</p>
-      <div class="pc-wcfg-list">${list}</div><div class="pc-wcfg-pages">${pages}</div><h4>1～9 快捷欄</h4>${hot}</div>`;
+    return `<div class="pc-wheelcfg"><p>點選魔法，再點格子放入。也可拖曳配置，或用右鍵清除。</p>
+      <div class="pc-wcfg-library"><div class="pc-wcfg-filter">
+        <input type="search" data-cfg-query aria-label="搜尋魔法" placeholder="搜尋魔法" value="${researchEscape(cfgQuery)}">
+        <select data-cfg-element aria-label="魔法屬性"><option value="">所有屬性</option>${options(Object.keys(ELEMENTS), cfgElement)}</select>
+        <select data-cfg-tier aria-label="魔法階級"><option value="">所有階級</option>${options(['初階', '中階', '高階'], cfgTier)}</select>
+      </div><div class="pc-wcfg-list">${configList()}</div></div>
+      <div class="pc-wcfg-layout"><h4>1～9 快捷欄</h4>${hot}<div class="pc-wcfg-pages">${pages}</div></div></div>`;
   }
   function researchView() {
     return `<div class="pc-magic-panel"><div class="pc-head"><h2>✧ 魔法研究筆記</h2><button class="pc-close" data-act="close">關閉 <span class="pc-kbd" data-key-label="research">${keyText('research')}</span></button></div>
       <div class="pc-magic-tabs" role="tablist"><button class="pc-btn ${researchTab === 'study' ? '' : 'alt'}" data-research-page="study">研究</button><button class="pc-btn ${researchTab === 'config' ? '' : 'alt'}" data-research-page="config">魔法配置</button></div>
-      <p>操作：數字鍵或長按 Tab（魔法羅盤）選擇魔法 → 短按左鍵＝武器普攻；長按左鍵 ${MAGIC.holdThreshold} 秒進入詠唱，詠唱完成後放開施放；未完成就放開＝取消（不消耗）。</p>
+      ${researchTab === 'study' ? `<details class="pc-rhelp"><summary>操作說明</summary><p>拖曳桌面卡可重新擺放，拖出桌面即可移除。點列表卡可放上桌面，再點另一張卡即可組合。</p>
+      <p>按數字鍵或長按 Tab 選擇魔法。短按左鍵普攻，長按 ${MAGIC.holdThreshold} 秒開始詠唱，完成後放開施放。</p></details>` : ''}
       ${researchTab === 'config' ? researchConfigView() : researchStudyView()}</div>`;
   }
   const openResearch = () => {
     if (dying || sleeping || (mode && mode !== 'research')) return false;
-    if (mode === 'research') close(); else open('research');
+    if (mode === 'research') close(); else { researchSection = 'cards'; open('research'); }
     return true;
   };
   // 配置：羅盤格（page, slot）或快捷欄（hot）放入技能引用；格子之間交換
@@ -1687,13 +1895,54 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       end: () => { scene.remove(r); r.material.dispose(); } });
   };
   const travelOf = (s, dist) => (s.travel?.speed ? dist / s.travel.speed : s.travel?.delay ?? 0.3);
-  const spellCooldownOf = (id, chant) => { const p = proficiency(id); return Math.max(MAGIC.minCooldown, p.cycle - Math.min(chant ?? p.charge, p.charge)); };
+  const spellCooldownOf = (id, chant) => {
+    const p = proficiency(id);
+    return Math.max(MAGIC.minCooldown, p.cycle - Math.min(chant ?? p.charge, p.charge) + RESEARCH.tierCooldown[SPELLS[id].rank - 1]);
+  };
+  const lineDistance = (point, from, to) => {
+    const dx = to.x - from.x, dz = to.z - from.z;
+    const k = Math.max(0, Math.min(1, ((point.x - from.x) * dx + (point.z - from.z) * dz) / (dx * dx + dz * dz || 1)));
+    return Math.hypot(point.x - from.x - k * dx, point.z - from.z - k * dz);
+  };
+  const chainHits = [];
+  const spellFxEvents = [];
+  function trackFx(log, event) {
+    if (!capture) return;
+    log.push(event);
+    if (log.length > 96) log.shift();
+  }
+  function chainLightning(id, seed, direct, damage, impactHit) {
+    const { radius, decay, jumps } = MAGIC.chain;
+    const visited = new Set(direct);
+    let source = seed;
+    for (let hop = 1; hop <= jumps[id]; hop++) {
+      let target, nearest = radius;
+      for (const foe of targets()) {
+        if (visited.has(foe)) continue;
+        const distance = distanceTo(source.h.group.position, foe.h.group.position);
+        if (distance > nearest || (target && distance === nearest)) continue;
+        target = foe;
+        nearest = distance;
+      }
+      if (!target) break;
+      visited.add(target);
+      const base = Math.max(1, Math.round(damage * decay ** hop));
+      const delay = hop * .10;
+      const dealt = impactHit(target, base, delay);
+      FX().arc({ from: source.h.group, to: target.h.group, delay });
+      trackFx(chainHits, { id, hop, from: source, to: target, distance: nearest, base, dealt });
+      source = target;
+    }
+  }
+  let ward = { hp: 0, until: 0 };
   // 施放：扣魔力、進入冷卻（＝週期 − 有效詠唱，最低 0.3 秒）、交給特效演出；法術到達時（travel 秒後）才判定
   function castSpell(id, target, { chant } = {}) {
     const reason = spellBlock(id);
     if (reason) return { ok: false, reason };
     const s = SPELLS[id], hp = H.hero.group.position;
     if (!target || !Number.isFinite(target.x) || !Number.isFinite(target.z)) return { ok: false, reason: '請把游標移到地面上' };
+    if (s.kind === 'heal' && st.hp >= maxHP()) return { ok: false, reason: '生命已滿（沒有消耗）。' };
+    if (s.kind === 'ward' && ward.until > clock && ward.hp > s.power) return { ok: false, reason: '身上的護衣仍較牢固（沒有消耗）。' };
     let dist = distanceTo(hp, target), to = { x: target.x, z: target.z };
     if (dist > s.range) { to = { x: hp.x + (target.x - hp.x) / dist * s.range, z: hp.z + (target.z - hp.z) / dist * s.range }; dist = s.range; }   // 游標太遠：往同方向飛到射程盡頭
     if (s.kind === 'gather') {
@@ -1708,8 +1957,8 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     if (dir.lengthSq() < 1e-6) dir.copy(camRight()); dir.normalize();
     const R = camRight(), side = Math.sign(dir.x * R.x + dir.z * R.z); if (side) { flipSide = side; flipUntil = clock + 0.4; }
     if (swing) fxList.push({ t: 0, dur: 0.3, update: (k) => { swing.rotation.z = -Math.sin(Math.min(1, k) * Math.PI) * 0.25; } });
-    FX().cast({ spellId: id, element: s.element, from: castPoint(), to, travel, radius: s.radius });
-    pendingSpells.push({ id, at: clock + travel, to, dir, map: mapKey(), damage: spellDamage(id) });
+    FX().cast({ spellId: id, element: s.element, from: castPoint(), to, travel, radius: s.radius, kind: s.kind, variant: s.icon, push: s.effect === 'knock' });
+    pendingSpells.push({ id, at: clock + travel, to, dir, from: { x: hp.x, z: hp.z }, map: mapKey(), damage: spellDamage(id), pulse: 0, credited: false });
     if (!MAGIC.keepArmed) cancelSpell(true);
     renderSpellChip();
     return { ok: true, travel, target: to };
@@ -1717,26 +1966,64 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   // 法術到達：範圍判定、傷害（含擅長加成，只算一次）、屬性回饋、附加效果、熟練度（命中或採集成功才算成功施放）
   const resolveSpell = (p) => {
     const s = SPELLS[p.id];
-    FX().impact({ spellId: p.id, element: s.element, at: p.to, radius: s.radius });
+    if (p.map !== mapKey() || dying) return;
+    const hero = H.hero.group.position;
+    const personal = s.kind === 'heal' || s.kind === 'ward';
+    FX().impact({ spellId: p.id, element: s.element, at: personal ? hero : p.to, from: p.from, radius: s.radius,
+      kind: s.kind, pulse: p.pulse, variant: s.icon });
+    trackFx(spellFxEvents, { id: p.id, pulse: p.pulse, kind: s.kind || 'area', push: s.effect === 'knock',
+      dir: { x: p.dir.x, z: p.dir.z } });
     let landed = 0;
     if (s.kind === 'gather') {
       if (p.map !== mapKey()) return;
       const herb = !world.inside && inter.find((it) => it.kind === 'herb' && herbOK[it.i] && distanceTo(it, p.to) <= s.radius);
       landed = Number(!!herb && collectHerb(herb)) + collectDrops(p.to, s.radius);
+    } else if (s.kind === 'heal') {
+      const hp = st.hp;
+      st.hp = Math.min(maxHP(), hp + s.power);
+      landed = st.hp - hp;
+    } else if (s.kind === 'ward') {
+      if (ward.until <= clock || ward.hp <= s.power) {
+        ward = { hp: s.power, until: clock + s.duration, element: s.element, variant: s.icon };
+        FX().ward({ target: H.hero.group, element: s.element, seconds: s.duration, variant: s.icon });
+        landed = ward.hp;
+      }
     } else {
-      for (const f of targets()) {
-        if (distanceTo(f.h.group.position, p.to) > s.radius) continue;
-        const weak = f.D.weakTo && f.D.weakTo === s.element, mul = elementMul(s.element, f.D.element) * (weak ? MAGIC.namedWeakness : 1);
-        const dealt = hit(f, p.damage, p.dir, s.element, { pierce: s.effect === 'pierce' ? STATUS.pierce : 0 }); landed++;
-        FX().hit({ element: s.element, target: f.h.group, damage: dealt, mul, boss: !!f.boss });
+      const direct = targets().filter((f) => {
+        const pos = f.h.group.position;
+        return (s.kind === 'line' ? lineDistance(pos, p.from, p.to) : distanceTo(pos, p.to)) <= s.radius;
+      });
+      const impactHit = (f, damage, delay = 0) => {
+        const weak = f.D.weakTo === s.element, mul = elementMul(s.element, f.D.element) * (weak ? MAGIC.namedWeakness : 1);
+        const dealt = hit(f, damage, p.dir, s.element, { pierce: s.effect === 'pierce' ? STATUS.pierce : 0, knock: s.effect === 'knock' });
+        landed++;
+        FX().hit({ element: s.element, target: f.h.group, damage: dealt, mul, boss: !!f.boss, delay, pierce: s.effect === 'pierce' });
         if (!f.dead && s.effect) applyEffect(f, s.effect, dealt, p.dir);
+        return dealt;
+      };
+      let pushed;
+      for (const f of direct) {
+        const previous = f.sts?.knock;
+        impactHit(f, p.damage);
+        if (!pushed && f.sts?.knock && f.sts.knock !== previous) pushed = f.h.group;
+      }
+      if (s.effect === 'knock') FX().windWall({
+        ...p, spellId: p.id, radius: s.radius, target: pushed, seconds: STATUS.knock.secs,
+      });
+      if (direct.length && p.pulse === 0 && MAGIC.chain.jumps[p.id]) {
+        const seed = direct.reduce((a, b) => distanceTo(a.h.group.position, p.to) <=
+          distanceTo(b.h.group.position, p.to) ? a : b);
+        chainLightning(p.id, seed, direct, p.damage, impactHit);
       }
     }
-    if (!landed) { commit(); return; }
+    if (s.kind === 'pulse' && p.pulse < 2) pendingSpells.push({
+      ...p, at: clock + RESEARCH.pulseGap, pulse: p.pulse + 1, credited: p.credited || landed > 0,
+    });
+    if (!landed || p.credited) { if (!p.pulse || landed) commit(); return; }
     const r = st.magic.records[p.id], before = proficiency(p.id).level;
     if (r) r.xp = gainXP(s, r.xp, MAGIC.castXP);
     const now = proficiency(p.id);
-    toast(`${s.name}！${s.kind === 'gather' ? '採集成功' : `命中 ${landed} 個目標`}${now.level > before ? `・熟練提升到「${now.stage}」${now.charge ? `（詠唱 ${now.charge} 秒）` : '（免詠唱）'}` : ''}`);
+    toast(`${s.name}！${s.kind === 'gather' ? '採集成功' : s.kind === 'heal' ? `生命 ＋${landed}` : s.kind === 'ward' ? `護衣 ＋${landed}` : `命中 ${landed} 個目標`}${now.level > before ? `・熟練提升到「${now.stage}」${now.charge ? `（詠唱 ${now.charge} 秒）` : '（免詠唱）'}` : ''}`);
     commit();
   };
   const spellStep = () => {
@@ -1790,7 +2077,13 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     for (const [id, n] of sellables(sh)) { const q = Math.min(sellSel[id] || 0, n); for (let k = 0; k < q; k++) if (remove(id)) { total += sellPrice(id); cnt++; } }
     if (!cnt) return; st.money += total; sellSel = {}; toast(`賣出了 ${cnt} 件，+${moneyText(total)}`); commit();
   };
-  const reRender = () => { const top = panel.scrollTop; render(); panel.scrollTop = top; };
+  const reRender = () => {
+    const top = panel.scrollTop, listTop = panel.querySelector('.pc-wcfg-list')?.scrollTop;
+    render();
+    panel.scrollTop = top;
+    const list = panel.querySelector('.pc-wcfg-list');
+    if (list && listTop !== undefined) list.scrollTop = listTop;
+  };
   panel.addEventListener('change', (e) => { const c = e.target.closest('input.sel'); if (!c || mode !== 'shop') return; const n = sellables(SHOPS[shopKey]).find(([id]) => id === c.dataset.sel)?.[1] || 0; sellSel[c.dataset.sel] = c.checked ? n : 0; reRender(); });
   panel.addEventListener('click', (e) => {
     if (mode !== 'shop') return;
@@ -1891,14 +2184,24 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
           <div class="rw">報酬：${moneyHTML(d.reward.money)}${(d.reward.items || []).map((id) => `＋${ITEMS[id].name}`).join('')}</div><div class="act">${act}</div></div>`;
       }).join('')}</div>`;
   }
-  const journalGroups = { monster: '魔物', plant: '植物', item: '道具' };
-  const journalData = { monster: { ...FOES, ...BOSS_DEF }, plant: { moonHerb: ITEMS.moonHerb },
+  const journalGroups = { monster: '魔物', plant: '植物', item: '道具', magic: '魔法' };
+  const journalData = { magic: SPELLS, monster: { ...FOES, ...BOSS_DEF }, plant: { moonHerb: ITEMS.moonHerb },
     item: Object.fromEntries(Object.entries(ITEMS).filter(([id]) => id !== 'moonHerb')) };
   let journalTab = 'monster', journalIndex = 0;
-  const known = (cat, id) => (cat === 'monster' ? st.journal.monster : st.journal.item)[id] === true;
+  const known = (cat, id) => cat === 'magic' ? learned(st.magic, id) : (cat === 'monster' ? st.journal.monster : st.journal.item)[id] === true;
   const monsterArt = {
     blue: ['slime_blue'], teal: ['slime_teal'], metal: ['slime_metal'], spirit: ['spirit_front'],
-    baby: ['baby'], bear: ['bear_calm', 'bear_rage'], king: ['king'], spider: ['spider'],
+    baby: ['baby'], bear: ['bear_calm', 'bear_rage'], king: ['journal_king'], spider: ['spider'],
+  };
+  const monsterNotes = {
+    blue: { danger: '低', area: '風鈴鎮周邊草地', habitat: '森林、草原及河湖邊', desc: '最常見的史萊姆，靠吸收水分維持身體。黏液會拖慢腳步。' },
+    teal: { danger: '中', area: '東邊月光草原、風之祠及迷夢森林', habitat: '潮濕林地與草原', desc: '藍綠色凝膠會分泌酸液，接觸時會腐蝕皮膚與裝備。' },
+    metal: { danger: '中至高', area: '西邊森林風之祠、紫晶礦坑周邊', habitat: '潮濕洞窟與礦脈周邊', desc: '吸收金屬後形成鏡面外皮，會發射帶毒的水銀彈。' },
+    spirit: { danger: '低', area: '風鈴鎮廣場噴泉附近', habitat: '森林、花田、山丘與風口', desc: '風元素凝成的小精靈，喜愛花香和清脆聲響，常成對或成群嬉戲。' },
+    baby: { danger: 'C 級', area: '甲蟲平原', habitat: '溫暖森林、丘陵及農地周邊', desc: '圓滾滾的小甲蟲會把有機廢棄物和泥土揉成臭彈，受侵擾時便投彈反擊。' },
+    bear: { habitat: '森林', desc: '平常嗜睡而溫和，遭驚擾便膨大暴走，以利爪和土彈攻擊。熟睡時較容易受傷。' },
+    king: { habitat: '溫暖森林、丘陵及農地周邊', desc: '糞甲蟲寶群體的首領，背負加農炮台，連發火土糞彈並附加惡臭。' },
+    spider: { habitat: '高濕度洞窟與帶電迷宮深處', desc: '在迷宮深處築巢，以帶電蛛網封鎖通道，困住入侵者再進攻。' },
   };
   const silhouettes = new Map();
   function silhouette(src) {
@@ -1923,6 +2226,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     return silhouettes.get(src);
   }
   function renderJournalSilhouettes() {
+    if (journalTab === 'magic') return;
     const [id, entry] = Object.entries(journalData[journalTab])[journalIndex];
     if (known(journalTab, id)) return;
     const sources = journalTab === 'monster' ? monsterArt[id].map((name) => `./assets/${name}.png`) :
@@ -1936,11 +2240,17 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     const list = Object.entries(journalData[journalTab]);
     const [id, entry] = list[journalIndex] || list[0];
     const unlocked = known(journalTab, id), monster = journalTab === 'monster';
-    const art = unlocked && !monster ? iconSVG(entry) : (monster ? monsterArt[id] : [null]).map((name, i) =>
+    const art = journalTab === 'magic' ? (unlocked ? researchGlyph('s:' + id) : '<span class="pc-runknown" aria-hidden="true">？</span>') : unlocked && !monster ? iconSVG(entry) : (monster ? monsterArt[id] : [null]).map((name, i) =>
       unlocked ? `<img src="./assets/${name}.png" alt="${entry.name}${id === 'bear' ? (i ? '（暴走）' : '（熟睡）') : ''}" draggable="false">` :
         '<img alt="未解鎖" draggable="false">').join('');
-    const fields = monster ? [
-      ['屬性', entry.element], ['危險等級', entry.rank], ['活動區域', entry.area], ['弱點', entry.weakTo],
+    const note = monster ? monsterNotes[id] : null;
+    const weakness = monster && (entry.weakTo ||
+      Object.keys(MAGIC.counters).find((element) => MAGIC.counters[element] === entry.element &&
+        elementMul(element, entry.element) > 1));
+    const fields = journalTab === 'magic' ? [['施法', spellDetails(id)]] : monster ? [
+      ['屬性', entry.element], ['危險等級', note.danger || entry.rank + ' 級'],
+      ['活動區域', `${note.area || entry.area}（棲息：${note.habitat}）`],
+      ['弱點', weakness ? weakness + '屬性' : '目前無屬性弱點'],
       ['攻擊', entry.shot || [...(entry.ai?.melee.map((a) => a.name) || []),
         ...(entry.ai?.ranged.attacks.map((a) => ({ dirt: '土彈', barrage: '火土糞彈', spit: '電網', field: '雷網領域' })[a]) || [])].join('、')],
       ['掉落', entry.drops.map(([k]) => ITEMS[k].name).join('、')],
@@ -1959,12 +2269,13 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
         Object.values(journalData.monster).some((f) => f.drops.some(([k]) => k === id)) && '魔物掉落',
       ].filter(Boolean).join('、')], ['稀有度', null],
     ];
+    const description = note?.desc || entry.desc || entry.lore || entry.research?.note;
     return `<div class="pc-journal"><div class="pc-head"><h2>冒險者圖鑑</h2><button class="pc-close" data-act="close">關閉 <span class="pc-kbd">${keyText('journal')}</span></button></div>
       <nav class="pc-tabs">${Object.entries(journalGroups).map(([k,v]) => `<button class="pc-tab ${k === journalTab ? 'on' : ''}" data-journal-tab="${k}">${v}</button>`).join('')}</nav>
       <p>${journalGroups[journalTab]}　${list.filter(([k]) => known(journalTab, k)).length}／${list.length}</p>
       <div class="pc-journal-spread"><div class="pc-journal-list">${list.map(([k,v], i) => `<button class="pc-btn alt" aria-pressed="${i === journalIndex}">${known(journalTab,k) ? v.name : '？？？'}</button>`).join('')}</div>
-      <article class="pc-journal-page"><figure class="${monster ? 'monster' : ''}">${art}</figure>
-        <h3>${unlocked ? entry.name : '？？？'}</h3>${unlocked ? `<p>${entry.desc || entry.lore || '待補充'}</p><dl>${fields.map(([k,v]) => `<dt>${k}</dt><dd>${v || '待補充'}</dd>`).join('')}</dl>` : ''}</article></div></div>`;
+      <div class="pc-journal-spine" aria-hidden="true"></div><article class="pc-journal-page"><figure class="${monster ? 'monster' : ''}">${art}</figure>
+        <h3>${unlocked ? entry.name : '？？？'}</h3>${unlocked ? `${description ? `<p>${description}</p>` : ''}<dl>${fields.filter(([, v]) => v).map(([k,v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>` : ''}</article></div></div>`;
   }
   panel.addEventListener('click', (e) => {
     if (mode !== 'journal') return;
@@ -1982,7 +2293,10 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       panel.innerHTML = journalView();
       renderJournalSilhouettes();
     }
-    else if (mode === 'research') panel.innerHTML = researchView();
+    else if (mode === 'research') {
+      panel.innerHTML = researchView();
+      panel.querySelector('[data-r-discovery]')?.showModal();
+    }
     else if (mode === 'craft') renderCraft();
     else if (mode === 'shop') panel.innerHTML = shopView(); else if (mode === 'bag') panel.innerHTML = bagView();
     else if (mode === 'gear') panel.innerHTML = gearView(); else if (mode === 'board') panel.innerHTML = boardView(); else if (mode === 'log') panel.innerHTML = logView(); else if (mode === 'settings') panel.innerHTML = settingsView(); else if (mode === 'death') panel.innerHTML = deathView();
@@ -2128,8 +2442,10 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     { ...E('全部寫完按「交給艾琳檢查」，再回來跟我回報就可以了！'), then: () => { q.checkin = true; save(st); syncWorld(); hud(); return [SYS('（左邊桌上出現了帳簿和計算機）')]; } }];
 
   // ---- 開關介面 -----------------------------------------------------------------------------------------------------
-  const open = (m, key = null) => { if (sleeping || dying) return; stopCharge(); cancelAim(true); endTalk(); discardCraft(); if ((m === 'bag' || m === 'gear') && deliverMailbox()) save(st); mode = m; shopKey = key; selected = -1; discard = null; if (m === 'gear') bagTab = 'all'; panel.scrollTop = 0; sellSel = {}; veil.classList.add('open'); veil.classList.toggle('shop', m === 'shop' || m === 'craft'); dispatchEvent(new Event('blur')); render(); };
-  const close = () => { discardCraft(); if (mode === 'talk') { endTalk(); return; } if (mode === 'death') safeUntil = Math.max(safeUntil, clock + DEATH.safeSeconds); mode = null; binding = null; ledger = null; towel = null; cook = null; discard = null; veil.classList.remove('open', 'shop'); panel.innerHTML = ''; };
+  const open = (m, key = null) => { if (sleeping || dying) return; stopCharge(); cancelAim(true); endTalk(); discardCraft(); if ((m === 'bag' || m === 'gear') && deliverMailbox()) save(st); mode = m; shopKey = key; selected = -1; discard = null; if (m === 'gear') bagTab = 'all'; panel.scrollTop = 0; sellSel = {}; veil.classList.add('open'); veil.classList.toggle('shop', m === 'shop' || m === 'craft'); veil.classList.toggle('research', m === 'research'); dispatchEvent(new Event('blur')); render(); };
+  const close = () => { clearItemDrag(); if (mode === 'research') {
+    endResearchDrag(); researchDesk = []; researchSelected = null; researchRecent = []; discovery = null; researchResult = null;
+  } discardCraft(); if (mode === 'talk') { endTalk(); return; } if (mode === 'death') safeUntil = Math.max(safeUntil, clock + DEATH.safeSeconds); mode = null; binding = null; ledger = null; towel = null; cook = null; discard = null; veil.classList.remove('open', 'shop', 'research'); panel.innerHTML = ''; };
 
   panel.addEventListener('click', (e) => {
     if (justDragged) return;
@@ -2157,15 +2473,178 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     const b = e.target.closest('[data-dc]'); if (!b || !['bag', 'gear'].includes(mode) || !discard) return;
     e.stopPropagation();
     const e2 = st.bag[discard.i], k = b.dataset.dc, inp = panel.querySelector('[data-dc-n]');
-    if (!e2 || k === 'cancel') { discard = null; reRender(); return; }
+    if (justDragged) return;
+    if (!e2 || (discard.entry && e2 !== discard.entry) || k === 'cancel') { discard = null; reRender(); return; }
+    if (discard.entry && k === 'ok' && !inp.reportValidity()) return;
     if (k === 'one') discardPick(1);
     else if (k === 'n') discardPick(+(inp?.value || 1));
     else if (k === 'all') discardPick(e2.n);
-    else if (k === 'ok') discardAt(discard.i, discard.n);
+    else if (k === 'ok') discardAt(discard.i, discard.entry ? +inp.value : discard.n);
   }, true);
   $('pc-journal-toggle').addEventListener('click', () => { if (mode === 'journal') close(); else if (!mode) open('journal'); });
   $('pc-magic-toggle').addEventListener('click', openResearch);
+  function refreshResearchCards() {
+    const list = panel.querySelector('[data-r-list]');
+    if (list) { list.innerHTML = researchList(); list.scrollTop = 0; }
+  }
+  panel.addEventListener('input', (e) => {
+    if (e.target.matches('[data-r-search]')) { researchQuery = e.target.value; refreshResearchCards(); }
+  });
+  panel.addEventListener('change', (e) => {
+    if (e.target.matches('[data-r-element]')) researchElement = e.target.value;
+    else if (e.target.matches('[data-r-source]')) researchSource = e.target.value;
+    else return;
+    refreshResearchCards();
+  });
+  const researchAt = (el) => researchDesk.find((card) => card.uid === Number(el?.dataset.rPiece));
+  function redrawResearch(focusSelector) {
+    const top = panel.querySelector('[data-r-list]')?.scrollTop ?? 0;
+    reRender();
+    const list = panel.querySelector('[data-r-list]');
+    if (list) list.scrollTop = top;
+    if (focusSelector && !discovery) panel.querySelector(focusSelector)?.focus({ preventScroll: true });
+    for (const card of researchDesk) delete card.anim;
+  }
+  function dismissResearchDiscovery() {
+    const { uid } = discovery;
+    discovery = null;
+    const result = researchDesk.find((card) => card.uid === uid);
+    if (result) result.anim = 'fused';
+    redrawResearch(`[data-r-piece="${uid}"]`);
+  }
+  panel.addEventListener('cancel', (e) => {
+    if (e.target.matches('[data-r-discovery]')) {
+      e.preventDefault();
+      dismissResearchDiscovery();
+    }
+  }, true);
+  function researchPosition(away) {
+    const { width, height } = panel.querySelector('.pc-rfield').getBoundingClientRect();
+    const cells = [0, .5, 1].flatMap((y) => [0, .5, 1].map((x) => ({ x, y })));
+    const overlap = (a, b) => Math.max(0, 88 - Math.abs(a.x - b.x) * width) *
+      Math.max(0, 69 - Math.abs(a.y - b.y) * height);
+    const candidates = away ? cells.filter((pos) => !overlap(away, pos)) : cells;
+    const score = (pos) => researchDesk.reduce((total, card) => total + overlap(card, pos), 0);
+    return (candidates.length ? candidates : cells).sort((a, b) => score(a) - score(b))[0];
+  }
+  function addResearchPiece(key, pos) {
+    if (!researchHas(key)) return null;
+    if (researchDesk.length >= researchDeskLimit) {
+      researchResult = { kind: 'blocked', message: `桌面已滿（${researchDeskLimit} 張）。` };
+      return null;
+    }
+    const card = { key, uid: ++nextResearchCard, ...pos };
+    researchDesk.push(card);
+    return card;
+  }
+  function reactOnDesk(target, source, key) {
+    if (!source && researchDesk.length === researchDeskLimit && researchPreview(target.key, key).kind === 'failure') {
+      researchSelected = null;
+      researchResult = { kind: 'blocked', message: '桌面已滿，請移走一張卡再試。' };
+      return;
+    }
+    const result = combineResearch(target.key, key);
+    const output = result.id ? SPELLS[result.id].name : result.kind === 'failure' ? '未成形' : '暫停';
+    const expense = [
+      ...Object.entries(result.materials || {}).filter(([, n]) => n).map(([id, n]) => ITEMS[id].name + ' ×' + n),
+      result.fee && moneyText(result.fee),
+    ].filter(Boolean).join('、');
+    const reaction = [target.key, key].map(researchName).join(' ＋ ') + ' → ' + output;
+    if (result.ok) {
+      researchRecent = [{ reaction, kind: result.kind }, ...researchRecent].slice(0, 4);
+      if (result.id) {
+        if (source) researchDesk = researchDesk.filter((card) => card !== source);
+        Object.assign(target, { key: 's:' + result.id, anim: 'fused' });
+        if (result.kind === 'discovery') discovery = { id: result.id, uid: target.uid };
+      } else {
+        const position = researchPosition(target);
+        const separated = source || addResearchPiece(key, position);
+        if (separated) Object.assign(separated, position, { anim: 'repelled' });
+        target.anim = 'repelled';
+      }
+    }
+    researchSelected = null;
+    researchResult = { kind: result.kind, message: [result.reason, result.kind === 'discovery' && '已登錄圖鑑。',
+      result.xp && `熟練度 ＋${result.xp}。`, expense && `已消耗 ${expense}。`].filter(Boolean).join(' ') };
+  }
+  let researchDrag = null, researchDragged = false;
+  function endResearchDrag() {
+    researchDrag?.ghost?.remove();
+    researchDrag?.el.classList.remove('is-dragging');
+    panel.querySelector('[data-r-drop]')?.classList.remove('is-over');
+    researchDrag = null;
+  }
+  panel.addEventListener('pointerdown', (e) => {
+    const card = e.target.closest('[data-r-card], [data-r-piece]');
+    if (!card || !e.isPrimary || e.button !== 0 || researchDrag) return;
+    if (e.pointerType === 'touch' && card.dataset.rCard && !e.target.closest('.pc-rglyph')) return;
+    researchDrag = { pointer: e.pointerId, x: e.clientX, y: e.clientY, el: card,
+      piece: researchAt(card), key: card.dataset.rCard || card.dataset.rKey };
+    card.setPointerCapture?.(e.pointerId);
+  });
+  panel.addEventListener('pointermove', (e) => {
+    const d = researchDrag;
+    if (!d || d.pointer !== e.pointerId) return;
+    if (!d.ghost && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
+    if (!d.ghost) {
+      d.ghost = document.createElement('div'); d.ghost.className = 'pc-rpiece pc-rghost';
+      d.ghost.innerHTML = researchPiece(d.key); d.ghost.setAttribute('aria-hidden', 'true');
+      if (d.piece) d.el.classList.add('is-dragging');
+      root.append(d.ghost);
+    }
+    Object.assign(d.ghost.style, { left: e.clientX + 'px', top: e.clientY + 'px' });
+    panel.querySelector('[data-r-drop]')?.classList.toggle('is-over', !!document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-r-drop]'));
+  });
+  panel.addEventListener('pointerup', (e) => {
+    const d = researchDrag;
+    if (!d || d.pointer !== e.pointerId) return;
+    const at = d.ghost && document.elementFromPoint(e.clientX, e.clientY);
+    endResearchDrag();
+    if (!d.ghost) return;
+    researchDragged = true;
+    setTimeout(() => { researchDragged = false; }, 0);
+    researchSelected = null;
+    const desk = at?.closest('[data-r-drop]');
+    if (desk) {
+      const box = desk.querySelector('.pc-rfield').getBoundingClientRect();
+      const clamp = (n) => Math.max(0, Math.min(1, n));
+      const pos = { x: clamp((e.clientX - box.left) / box.width), y: clamp((e.clientY - box.top) / box.height) };
+      let target = researchAt(at.closest('[data-r-piece]'));
+      if (!target) {
+        let largest = 0;
+        for (const card of researchDesk) {
+          if (card === d.piece) continue;
+          const overlap = Math.max(0, 86 - Math.abs(card.x - pos.x) * box.width) *
+            Math.max(0, 66 - Math.abs(card.y - pos.y) * box.height);
+          if (overlap > largest) { target = card; largest = overlap; }
+        }
+      }
+      if (target && target !== d.piece) reactOnDesk(target, d.piece, d.key);
+      else {
+        if (d.piece) Object.assign(d.piece, pos);
+        else {
+          researchResult = null;
+          addResearchPiece(d.key, pos);
+        }
+      }
+    } else if (d.piece) researchDesk = researchDesk.filter((card) => card !== d.piece);
+    redrawResearch();
+  });
+  panel.addEventListener('pointercancel', (e) => { if (researchDrag?.pointer === e.pointerId) endResearchDrag(); });
+  panel.addEventListener('lostpointercapture', (e) => { if (researchDrag?.pointer === e.pointerId) endResearchDrag(); });
+  addEventListener('blur', endResearchDrag);
   // 魔法配置分頁：點選魔法後點格子、拖曳到格子、格子互相拖曳交換、右鍵解除
+  function filterConfig(e) {
+    if (e.type === 'input' && e.target.matches('[data-cfg-query]')) cfgQuery = e.target.value;
+    else if (e.type === 'change' && e.target.matches('[data-cfg-element]')) cfgElement = e.target.value;
+    else if (e.type === 'change' && e.target.matches('[data-cfg-tier]')) cfgTier = e.target.value;
+    else return;
+    const list = panel.querySelector('.pc-wcfg-list');
+    list.innerHTML = configList();
+    list.scrollTop = 0;
+  }
+  panel.addEventListener('input', filterConfig);
+  panel.addEventListener('change', filterConfig);
   let cfgDrag = null;
   panel.addEventListener('dragstart', (e) => {
     if (mode !== 'research' || researchTab !== 'config') return;
@@ -2179,29 +2658,45 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     const el = e.target.closest('.pc-wcfg-slot, .pc-wcfg-hslot'); if (!cfgDrag || !el) return;
     e.preventDefault(); const to = cfgTarget(el);
     if (cfgDrag.spell) placeSpell(to, cfgDrag.spell); else if (cfgDrag.from) cfgSwap(cfgDrag.from, to);
-    cfgDrag = null; reRender();
+    cfgDrag = null;
   });
   panel.addEventListener('dragend', () => { cfgDrag = null; });
   panel.addEventListener('contextmenu', (e) => {
     if (mode !== 'research' || researchTab !== 'config') return;
     const el = e.target.closest('.pc-wcfg-slot, .pc-wcfg-hslot'); if (!el) return;
     e.preventDefault(); const t2 = cfgTarget(el); if (t2.hot !== undefined && cfgGet(t2) && !spellOf(cfgGet(t2))) return;
-    cfgPut(t2, null); commit(); reRender();
+    cfgPut(t2, null); commit();
   });
   panel.addEventListener('click', (e) => {
     if (mode !== 'research' || justDragged) return;
+    if (discovery) {
+      if (!researchDragged && (e.target.matches('[data-r-discovery]') || e.target.closest('[data-r-dismiss]'))) dismissResearchDiscovery();
+      return;
+    }
     const pg = e.target.closest('[data-research-page]'); if (pg) { researchTab = pg.dataset.researchPage; pickedSpell = null; reRender(); return; }
     if (researchTab === 'config') {
       const sp = e.target.closest('[data-spell]'), el = e.target.closest('.pc-wcfg-slot, .pc-wcfg-hslot');
       if (sp) { pickedSpell = pickedSpell === sp.dataset.spell ? null : sp.dataset.spell; reRender(); return; }
-      if (el && pickedSpell) { placeSpell(cfgTarget(el), pickedSpell); reRender(); return; }
+      if (el && pickedSpell) { placeSpell(cfgTarget(el), pickedSpell); return; }
       return;
     }
-    const tab = e.target.closest('[data-research-tab]'), study = e.target.closest('[data-research-study]');
-    const bind = e.target.closest('[data-spell-bind]');
-    if (tab) { researchElement = tab.dataset.researchTab; reRender(); }
-    if (study) { const result = studySpell(study.dataset.researchStudy); if (!result.ok) toast(result.reason); }
-    if (bind) hotAssign(bind.dataset.spellBind, Number(bind.closest('article').querySelector('[data-spell-slot]').value));
+    const action = e.target.closest('[data-r-section], [data-r-card], [data-r-piece], [data-r-clear]');
+    if (action && !researchDragged) {
+      const data = action.dataset;
+      if (data.rSection) { researchSection = data.rSection; reRender(); }
+      else if (data.rClear !== undefined) {
+        researchDesk = []; researchSelected = null; researchResult = null;
+        redrawResearch('[data-r-card]');
+      } else {
+        const piece = researchAt(action);
+        const selected = researchDesk.find((card) => card.uid === researchSelected);
+        if (selected && selected !== piece) reactOnDesk(selected, piece, piece?.key || data.rCard);
+        else if (piece) researchSelected = selected ? null : piece.uid;
+        else researchSelected = addResearchPiece(data.rCard, researchPosition())?.uid ?? null;
+        redrawResearch(piece || selected ? `[data-r-piece="${(selected || piece).uid}"]` : '[data-r-piece][aria-pressed=true]');
+      }
+      return;
+    }
     if (e.target.closest('[data-talent-confirm]')) {
       const talents = [...panel.querySelectorAll('[data-talent]')].map((el) => el.value);
       if (new Set(talents).size !== MAGIC.defaultTalents.length) toast('請選擇兩種不同的屬性');
@@ -2209,6 +2704,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     }
   });
   panel.addEventListener('dblclick', (e) => {
+    if (justDragged) return;
     const s = e.target.closest('.pc-slot[data-i]'); if (s) { useAt(+s.dataset.i); return; }
     const g = e.target.closest('.pc-gslot[data-gear]'); if (g) unequip(g.dataset.gear);
   });
@@ -2217,35 +2713,69 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const dropAt = (x, y) => { const t = document.elementFromPoint(x, y); return t && (t.closest('.pc-hot[data-hot]') || t.closest('.pc-gslot[data-gear]') || t.closest('[data-drop="bag"]')); };
   const dragId = (from) => (from.bag !== undefined ? st.bag[from.bag]?.id : from.gear ? gid(from.gear) : st.hot[from.hot]);
   const startDrag = (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || drag) return;
     const s = e.target.closest('.pc-slot[data-i]'), g = e.target.closest('.pc-gslot[data-gear]'), hb = e.target.closest('.pc-hot[data-hot]');
     const from = s ? { bag: +s.dataset.i } : g && st.gear[g.dataset.gear] ? { gear: g.dataset.gear } : hb && st.hot[+hb.dataset.hot] ? { hot: +hb.dataset.hot } : null;
-    if (from) drag = { from, el: s || g || hb, x0: e.clientX, y0: e.clientY, ghost: null };
+    if (from) drag = { from, el: s || g || hb, x0: e.clientX, y0: e.clientY, ghost: null, pointer: e.pointerId, entry: s && st.bag[from.bag] };
   };
   panel.addEventListener('pointerdown', startDrag);
   $('pc-hotbar').addEventListener('pointerdown', (e) => { startDrag(e); e.stopPropagation(); });
+  function mayDropItem(d, target, x, y) {
+    if (target || !['bag', 'gear'].includes(mode) || d.from.bag === undefined ||
+        st.bag[d.from.bag] !== d.entry) return false;
+    const frame = panel.getBoundingClientRect();
+    return x < frame.left || x > frame.right || y < frame.top || y > frame.bottom;
+  }
+  function clearItemDrag() {
+    const old = drag;
+    drag = null;
+    old?.ghost?.remove();
+    if (old?.el.hasPointerCapture(old.pointer)) old.el.releasePointerCapture(old.pointer);
+    root.querySelectorAll('.dragging,.pc-gslot.ok,.over').forEach((el) => el.classList.remove('dragging', 'ok', 'over'));
+  }
+  addEventListener('blur', clearItemDrag);
+  const cancelItemDrag = (e) => { if (drag?.pointer === e.pointerId) clearItemDrag(); };
+  addEventListener('pointercancel', cancelItemDrag);
+  addEventListener('lostpointercapture', cancelItemDrag);
   addEventListener('pointermove', (e) => {
-    if (!drag) return;
+    if (drag?.pointer !== e.pointerId) return;
     if (!drag.ghost) {
       if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 6) return;
       const id = dragId(drag.from);
       if (!id) { drag = null; return; }
-      drag.ghost = document.createElement('div'); drag.ghost.className = 'pc-ghost'; drag.ghost.innerHTML = hotIcon(id); root.appendChild(drag.ghost);
+      drag.ghost = document.createElement('div'); drag.ghost.className = 'pc-ghost'; drag.ghost.innerHTML = hotIcon(id) + '<span class="pc-ghost-hint" hidden></span>'; root.appendChild(drag.ghost);
+      drag.el.setPointerCapture(e.pointerId);
       drag.el.classList.add('dragging');
       panel.querySelectorAll('.pc-gslot').forEach((el) => { if (accepts(el.dataset.gear, id)) el.classList.add('ok'); });
     }
     drag.ghost.style.left = e.clientX + 'px'; drag.ghost.style.top = e.clientY + 'px';
     const t = dropAt(e.clientX, e.clientY);
+    const hint = drag.ghost.querySelector('.pc-ghost-hint');
+    hint.hidden = !mayDropItem(drag, t, e.clientX, e.clientY);
+    hint.textContent = hint.hidden ? '' : discardReason(drag.entry) || '放開即丟棄';
+    hint.style.left = Math.max(4, Math.min(innerWidth - 130, e.clientX - 63)) - e.clientX + 29 + 'px';
+    hint.classList.toggle('above', e.clientY > innerHeight - 80);
     root.querySelectorAll('.over').forEach((el) => el !== t && el.classList.remove('over')); if (t) t.classList.add('over');
   });
   addEventListener('pointerup', (e) => {
-    if (!drag) return;
-    const d = drag; drag = null;
+    if (drag?.pointer !== e.pointerId) return;
+    const d = drag;
+    clearItemDrag();
     if (!d.ghost) { if (d.from.hot !== undefined && e.target.closest?.('.pc-hot')) useHot(d.from.hot); return; }   // a click on a hotbar slot uses it
-    d.ghost.remove(); justDragged = true; setTimeout(() => { justDragged = false; }, 0);
-    root.querySelectorAll('.dragging,.ok,.over').forEach((el) => el.classList.remove('dragging', 'ok', 'over'));
+    justDragged = true; setTimeout(() => { justDragged = false; }, 0);
     const t = dropAt(e.clientX, e.clientY), from = d.from;
     if (from.hot !== undefined && (!t || t.dataset.hot === undefined)) { st.hot[from.hot] = null; commit(); return; }   // dragged off the bar: cleared
+    if (mayDropItem(d, t, e.clientX, e.clientY)) {
+      const reason = discardReason(d.entry);
+      if (reason) toast(reason);
+      else if (d.entry.n === 1) discardAt(from.bag, 1);
+      else {
+        discard = { i: from.bag, n: d.entry.n, entry: d.entry };
+        reRender();
+        panel.querySelector('.pc-discard')?.scrollIntoView({ block: 'nearest' });
+      }
+      return;
+    }
     if (!t) return;
     if (t.dataset.hot !== undefined) {                          // onto the hotbar
       const k = +t.dataset.hot, id = dragId(from);
@@ -2713,7 +3243,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       ctx.setLineDash([]);
       if (cursor) {
         const [x, y] = cursor;
-        if (tailor) { ctx.font = '21px sans-serif'; ctx.fillStyle = '#493647'; ctx.fillText('✂', x, y); }
+        if (tailor) { ctx.font = '21px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; ctx.fillStyle = '#493647'; ctx.fillText('✂', x, y); }
         else { ctx.beginPath(); ctx.arc(x, y, rule.radius, 0, Math.PI * 2); ctx.stroke(); }
       }
       const { coverage, accuracy } = craftScore(g);
@@ -3022,7 +3552,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       g.setLineDash([]); g.strokeStyle = '#2a1a30'; g.lineWidth = 3.4; g.lineCap = 'round'; g.lineJoin = 'round';
       for (const cell of L.cells) for (const s of cell) { g.beginPath(); s.forEach((p, k) => (k ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.stroke(); }
       // 鍵盤模式打好的答案（還沒手寫過）：在格子裡用工整的字顯示
-      if (L.typed && !L.cells.some((c) => c.length)) { g.fillStyle = '#3a2a4a'; g.font = 'bold 38px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; [...L.typed].slice(0, CELLS).forEach((ch, k) => g.fillText(ch, k * CW + CW / 2, CH / 2 + 2)); }
+      if (L.typed && !L.cells.some((c) => c.length)) { g.fillStyle = '#3a2a4a'; g.font = 'bold 38px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; [...L.typed].slice(0, CELLS).forEach((ch, k) => g.fillText(ch, k * CW + CW / 2, CH / 2 + 2)); }
     };
     L.redraw = redraw; redraw();
     let cur = null, erasing = false, timer = null;
@@ -3090,7 +3620,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     row.querySelector('.mark').textContent = ok ? '✔' : '✘';
     if (ok && ans !== undefined) {                                    // 核對過的行：答案謄寫成工整的字
       const L = ledger.lines[li], cv = row.querySelector('canvas'), g = cv.getContext('2d'); L.cells = Array.from({ length: CELLS }, () => []); L.redraw();
-      g.fillStyle = '#2a1a30'; g.font = 'bold 40px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = '#2a1a30'; g.font = 'bold 40px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
       String(ans).split('').forEach((ch, k) => g.fillText(ch, k * CW + CW / 2, CH / 2 + 2));
       row.querySelector('[data-erase]').style.visibility = 'hidden'; row.querySelector('.read').textContent = '';
       const inp = row.querySelector('input.kin'); if (inp) { inp.value = String(ans); inp.readOnly = true; inp.tabIndex = -1; if (document.activeElement === inp) inp.blur(); }
@@ -3175,7 +3705,14 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     }
     shiftDown = e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.key === 'Shift' ? true : e.shiftKey;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+    if (mode === 'research' && (discovery || (e.code === 'Escape' && e.repeat))) {
+      if (e.code === 'Escape') { e.preventDefault(); if (!e.repeat && discovery) dismissResearchDiscovery(); }
+      return;
+    }
+    if (e.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) {
+      if (mode === 'research' && e.code === 'Escape') { e.preventDefault(); e.target.blur(); }
+      return;
+    }
     if (dying || sleeping) { if (MOVE.has(e.code)) { e.stopImmediatePropagation(); e.preventDefault(); } return; }
     if (mode === 'death') {
       if (e.code === 'Escape') { e.preventDefault(); close(); }
@@ -3243,7 +3780,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const ringShape = new THREE.Shape(); ringShape.absarc(0, 0, 1, 0, Math.PI * 2, false); const hole = new THREE.Path(); hole.absarc(0, 0, 0.8, 0, Math.PI * 2, true); ringShape.holes.push(hole);
   const ring = new THREE.Mesh(new THREE.ShapeGeometry(ringShape, 48), paperMat('#c9b8f0')); ring.rotation.x = -Math.PI / 2; ring.visible = false; scene.add(ring);
   // 魔法特效與音效（magic-fx.js）：動態載入；載入失敗時遊戲照常運作，只是沒有魔法特效
-  import('./magic-fx.js').then((m) => { mfx = m.createMagicFx({ THREE, scene, camera: H.camera, volume: () => st.settings.magicVol ?? 0.6 }); })
+  import('./magic-fx.js').then((m) => { mfx = m.createMagicFx({ THREE, scene, camera: H.camera, sharp: H.sharpFx, volume: () => st.settings.magicVol ?? 0.6 }); })
     .catch((err) => console.warn('魔法特效載入失敗：', err));
   // 介面美術（技能／狀態圖示、羅盤、拾取提示、丟棄視窗的樣式）與地面物品特效；載入失敗時用簡單的備用樣式
   import('./ui-art.js').then((m) => {
@@ -3271,6 +3808,14 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const camRight = () => new THREE.Vector3(1, 0, 0).applyQuaternion(H.camera.quaternion).setY(0).normalize();
   const hurt = (d, why, killer) => {
     if (dying || sleeping || clock < safeUntil) return;                        // 倒下中、復活保護中不再受傷
+    if (ward.until > clock && ward.hp > 0) {
+      const absorbed = Math.min(d, ward.hp), pos = H.hero.group.position;
+      ward.hp -= absorbed; d -= absorbed;
+      FX().wardFlash(!ward.hp);
+      floatText(pos.x, 4.7, pos.z, `護衣吸收 ${absorbed}`, 'item');
+      renderStatus();
+      if (!d) return;
+    }
     st.hp -= d; const hp = H.hero.group.position; floatText(hp.x, 4.2, hp.z, `-${d}`, 'hurt'); if (why) toast(why);
     if (st.hp <= 0) { st.hp = 0; die(killer || '魔物', why); return; }
     save(st); hud();
@@ -3281,6 +3826,8 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const die = (killer, why) => {
     if (dying || st.revive) return;
     dying = true;
+    ward = { hp: 0, until: 0 };
+    FX().wardEnd();
     stopCharge();
     cancelAim(true);
     dispatchEvent(new Event('blur'));
@@ -3348,7 +3895,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     }
     if (f.boss) { hitBoss(f, dmg, dir, opts); return dmg; }
     f.hp -= dmg; f.hurtAt = clock; f.aggro = clock + 10; floatText(p.x, D.y, p.z, dmg, opts.raw ? 'burn' : '');
-    if (!opts.raw && (f.kind === 'slime' || f.kind === 'beetle') && moveMulOf(f) > 0) { p.x += dir.x * 0.8; p.z += dir.z * 0.8; }
+    if (!opts.raw && !opts.knock && (f.kind === 'slime' || f.kind === 'beetle') && moveMulOf(f) > 0) { p.x += dir.x * 0.8; p.z += dir.z * 0.8; }
     if (fx && !opts.raw) fx.spawn([p.x, D.y * 0.6, p.z], { count: f.kind === 'spirit' ? 20 : 14, scale: 1 });
     if (f.hp <= 0) foeDown(f);
     commit();
@@ -3380,7 +3927,10 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   };
   const stText = (f, text, cls = 'item') => { const p = f.h.group.position; floatText(p.x, f.D.y + 0.9, p.z, text, cls); };
   const fxStatus = { bind: 'bind', para: 'shock', wet: 'wet', burn: 'burn', break: 'break' };
-  const endStatus = (f, kind) => { if (f.sts) delete f.sts[kind]; if (fxStatus[kind]) FX().statusEnd({ kind: fxStatus[kind], target: f.h.group }); };
+  const endStatus = (f, kind, natural = false) => {
+    if (f.sts) delete f.sts[kind];
+    if (fxStatus[kind]) FX().statusEnd({ kind: fxStatus[kind], target: f.h.group, natural });
+  };
   const clearStatuses = (f) => { for (const k of Object.keys(f.sts || {})) if (k !== 'protectUntil') endStatus(f, k); f.sts = {}; f.lastPos = null; };
   const applyEffect = (f, kind, dealt, dir) => {
     const s = stsOf(f), boss = !!f.boss, g = f.h.group, protect = STATUS.protect[boss ? 'boss' : 'normal'];
@@ -3390,24 +3940,26 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       if (controlled(f) || s.protectUntil > clock) { stText(f, '抵抗', 'resist'); return; }   // 控制中或保護期：不接受新控制
       s[kind] = { until: clock + secs }; s.protectUntil = clock + secs + protect;
       if (kind === 'para') { f.wind = 0; f.h.pivot.rotation.z = 0; }            // 中斷一般攻擊前搖
-      stText(f, STATUS.label[kind]); FX().status({ kind: fxStatus[kind], target: g, seconds: secs });
+      stText(f, STATUS.label[kind]); FX().status({ kind: fxStatus[kind], target: g, size: f.D.y, seconds: secs });
     } else if (kind === 'knock') {
       if (boss) { stText(f, '抵抗', 'resist'); return; }                       // 頭目不產生擊退位移
       if (controlled(f) || s.protectUntil > clock) { stText(f, '抵抗', 'resist'); return; }
       const dist = STATUS.knock.heroWidths * heroWidth(), v = dist / STATUS.knock.secs;
-      s.knock = { until: clock + STATUS.knock.secs, vx: dir.x * v, vz: dir.z * v };
+      if (f.lastPos) f.lastPos.copy(g.position);
+      else f.lastPos = g.position.clone();
+      s.knock = { started: clock, until: clock + STATUS.knock.secs, vx: dir.x * v, vz: dir.z * v };
       s.protectUntil = s.knock.until + protect;                                   // 保護期從位移結束後開始
       stText(f, STATUS.label.knock);
     } else if (kind === 'wet' || kind === 'break') {
       const c = STATUS[kind][boss ? 'boss' : 'normal'], key = kind === 'wet' ? 'slow' : 'pct', cur = s[kind];
       if (active(cur) && cur[key] > c[key]) return;                               // 較弱效果不覆蓋仍有效的較強效果
       s[kind] = { until: clock + c.secs, [key]: c[key] };                         // 同強度：刷新持續時間、不累加
-      stText(f, STATUS.label[kind]); FX().status({ kind, target: g, seconds: c.secs });
+      stText(f, STATUS.label[kind]); FX().status({ kind, target: g, size: f.D.y, seconds: c.secs });
     } else if (kind === 'burn') {
       const per = Math.max(1, Math.round(dealt * STATUS.burn.pct)), cur = s.burn;
       if (active(cur)) { cur.until = clock + STATUS.burn.secs; cur.per = Math.max(cur.per, per); }   // 刷新時間，不重置跳動計時
       else s.burn = { until: clock + STATUS.burn.secs, next: clock + STATUS.burn.every, per };
-      stText(f, STATUS.label.burn); FX().status({ kind: 'burn', target: g, seconds: STATUS.burn.secs });
+      stText(f, STATUS.label.burn); FX().status({ kind: 'burn', target: g, size: f.D.y, seconds: STATUS.burn.secs });
     }
   };
   // 每幀：燃燒跳動、到期清除、移動限制（束縛／麻痺不能移動、濕潤減速、擊退位移遵守地形）
@@ -3418,15 +3970,21 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       const s = f.sts, p = f.h.group.position;
       if (s) {
         if (s.burn) {
-          while (s.burn && clock >= s.burn.next && s.burn.next <= s.burn.until + 1e-6) { s.burn.next += STATUS.burn.every; hit(f, s.burn.per, ZERO_DIR, null, { raw: true }); if (f.dead) break; }
+          while (s.burn && clock >= s.burn.next && s.burn.next <= s.burn.until + 1e-6) { s.burn.next += STATUS.burn.every; FX().burnFlash(f.h.group); hit(f, s.burn.per, ZERO_DIR, null, { raw: true }); if (f.dead) break; }
           if (f.dead) continue;
-          if (s.burn && clock > s.burn.until) endStatus(f, 'burn');
+          if (s.burn && clock > s.burn.until) endStatus(f, 'burn', true);
         }
-        for (const k of ['bind', 'para', 'wet', 'break', 'knock']) if (s[k] && !active(s[k])) endStatus(f, k);
+        for (const k of ['bind', 'para', 'wet', 'break']) if (s[k] && !active(s[k])) endStatus(f, k, true);
       }
       if (!f.lastPos) { f.lastPos = p.clone(); continue; }
       const kb = s?.knock;
-      if (active(kb)) { const nx = p.x + kb.vx * dt, nz = p.z + kb.vz * dt; if (walkable(nx, nz)) { p.x = nx; p.z = nz; } else kb.until = clock; }
+      if (kb) {
+        const step = Math.max(0, Math.min(clock, kb.until) - Math.max(clock - dt, kb.started));
+        const nx = f.lastPos.x + kb.vx * step, nz = f.lastPos.z + kb.vz * step;
+        if (walkable(nx, nz)) { p.x = nx; p.z = nz; }
+        else { p.x = f.lastPos.x; p.z = f.lastPos.z; kb.until = clock; }
+        if (!active(kb)) endStatus(f, 'knock', true);
+      }
       else { const m = moveMulOf(f); if (m < 1) { p.x = f.lastPos.x + (p.x - f.lastPos.x) * m; p.z = f.lastPos.z + (p.z - f.lastPos.z) * m; } }
       f.lastPos.copy(p);
     }
@@ -3491,8 +4049,8 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     const e = st.bag[i], reason = discardReason(e);
     if (reason) { toast(reason); return false; }
     n = Math.max(1, Math.min(e.n, Math.floor(n) || 1));
-    const hp = H.hero.group.position, side = facing(), R = camRight();
-    const spot = findSpot(hp.x + R.x * side * 1.4, hp.z + R.z * side * 1.4 + 0.6, 0.9);
+    const hp = H.hero.group.position;
+    const spot = walkable(hp.x, hp.z) ? { x: hp.x, z: hp.z } : findSpot(hp.x, hp.z, 0.9);
     if (!spot) { toast('這裡無法放置物品，已取消丟棄'); return false; }   // 場景放不下：不扣背包
     const { n: _have, ...proto } = e; void _have;
     e.n -= n; if (e.n <= 0) st.bag.splice(i, 1);
@@ -3505,10 +4063,17 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const discardHTML = () => {
     const e = st.bag[discard.i]; if (!e) return '';
     const it = ITEMS[e.id], need = discard.n && discardNeedsConfirm(e, discard.n);
-    return `<div class="pc-discard"><div class="t">丟棄 ${it.name}（持有 ${e.n}）</div>
-      <div class="row"><button class="pc-btn alt" data-dc="one">丟一個</button><label>數量 <input type="number" data-dc-n min="1" max="${e.n}" value="${discard.n || 1}"></label><button class="pc-btn alt" data-dc="n">丟指定數量</button><button class="pc-btn alt" data-dc="all">全部丟棄</button></div>
-      ${need ? `<div class="warn">確定要丟棄 ${it.name} ×${discard.n}${discard.n >= e.n ? '（全部）' : ''}嗎？${ITEMS[e.id].price * discard.n >= GROUND.highValue || e.q === '優良' ? '這是價值較高的物品。' : ''}物品會留在地上 ${GROUND.life.drop} 秒。</div>
-      <div class="row"><button class="pc-btn" data-dc="ok">確認丟棄</button><button class="pc-btn alt" data-dc="cancel">取消</button></div>` : '<div class="row"><button class="pc-btn alt" data-dc="cancel">取消</button></div>'}</div>`;
+    const quantity = `<label>數量 <input type="number" data-dc-n required min="1" max="${e.n}" value="${discard.n || 1}"></label>`;
+    const cancel = '<button class="pc-btn alt" data-dc="cancel">取消</button>';
+    const confirm = '<button class="pc-btn" data-dc="ok">確認丟棄</button>';
+    const title = `<div class="t">丟棄 ${it.name}（持有 ${e.n}）</div>`;
+    if (discard.entry) return `<div class="pc-discard">${title}
+      <div class="row">${quantity}${confirm}${cancel}</div>
+      <div class="warn">物品會留在地上 ${GROUND.life.drop} 秒。</div></div>`;
+    return `<div class="pc-discard">${title}
+      <div class="row"><button class="pc-btn alt" data-dc="one">丟一個</button>${quantity}<button class="pc-btn alt" data-dc="n">丟指定數量</button><button class="pc-btn alt" data-dc="all">全部丟棄</button></div>
+      ${need ? `<div class="warn">確定要丟棄 ${it.name} ×${discard.n}${discard.n >= e.n ? '（全部）' : ''}嗎？${ITEMS[e.id].price * discard.n >= GROUND.highValue || e.q === '優良' ? '這是價值較高的物品。' : ''}物品會留在地上 ${GROUND.life.drop} 秒。</div>` : ''}
+      <div class="row">${need ? confirm : ''}${cancel}</div></div>`;
   };
   const discardPick = (n) => { const e = st.bag[discard.i]; if (!e) { discard = null; render(); return; } n = Math.max(1, Math.min(e.n, Math.floor(n) || 1)); if (discardNeedsConfirm(e, n)) { discard.n = n; reRender(); } else discardAt(discard.i, n); };
   // 每 0.25 秒：到期移除、最後 10 秒閃爍、只顯示目前地圖的物品；拾取提示
@@ -3937,7 +4502,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const plates = foes.map(() => { const d = document.createElement('div'); d.className = 'pc-plate'; d.style.opacity = 0; $('pc-plates').appendChild(d); return { el: d, html: '' }; });
 
   // ---- 每幀 -----------------------------------------------------------------------------------------------------------
-  let last = performance.now(), statusT = 0, clockT = 0, saveT = 6, lastInside = world.inside, chipT = 0;
+  let statusT = 0, clockT = 0, saveT = 6, lastInside = world.inside, chipT = 0;
   function renderClock() {
     const m = st.clock.min, day = m >= 6 * 60 && m < 18.5 * 60, el = $('pc-clock');
     const html = `<span style="font-size:16px">${day ? '☀' : '☾'}</span>第 ${st.clock.day} 天 ${hhmm(m)}`;
@@ -3947,21 +4512,24 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     const el = $('pc-focus'), value = `專注 ${Math.floor(focus)}/${MAGIC.focusMax}`;
     if (el.textContent !== value) el.textContent = value;
   };
-  const tick = (now) => {
-    requestAnimationFrame(tick);
-    const elapsed = Math.max(0, (now - last) / 1000);
-    const dt = Math.min(0.05, elapsed); last = now; clock += dt; cool = Math.max(0, cool - dt);
+  // 即時播放與測試逐幀推進都走這裡，命中、狀態與特效在同一畫面結算。
+  const tick = (_time, dt, elapsed) => {
+    clock += dt; cool = Math.max(0, cool - dt);
     if (!dying && clock >= focusRegenAt && focus < MAGIC.focusMax) {
       focus = Math.min(MAGIC.focusMax, focus + MAGIC.focusRegen * dt);
       renderFocus();
     }
     if (preparing?.charging && (mode || dying || world.inside || status.stun > clock)) stopCharge();   // 開介面、倒下等：只中斷詠唱，保留目前選擇的魔法（第 17 節存檔）
-    spellStep(); FX().update(dt); gfx?.update(dt);               // 飛行中的法術到達就判定；魔法特效、地面物品特效
+    if (world.inside !== lastInside) {
+      lastInside = world.inside;
+      FX().clear();
+      if (ward.hp && ward.until > clock) FX().ward({ ...ward, target: H.hero.group, seconds: ward.until - clock });
+    }   // 換場景（進出建築）：清掉殘留特效
+    spellStep(); gfx?.update(dt);               // 飛行中的法術到達就判定；魔法特效、地面物品特效
     statusStep(dt);                                                // 異常狀態：燃燒跳動、到期、移動限制（上一幀到這一幀的移動量）
     pressStep();                                                   // 左鍵按住滿 0.2 秒：進入詠唱
     groundStep(dt);                                                // 地面物品：到期、閃爍、地圖切換、拾取提示
     if ((chipT -= dt) <= 0) { chipT = 0.1; renderSpellChip(); if (wheel) renderWheel(); }
-    if (world.inside !== lastInside) { lastInside = world.inside; FX().clear(); }   // 換場景（進出建築）：清掉殘留特效
     H.blockMove = !!mode || dying || sleeping || status.stun > clock;         // any panel or talk open, down, or paralysed: she stands still
     for (let i = fxList.length - 1; i >= 0; i--) { const f = fxList[i]; f.t += dt; f.update(f.t / f.dur); if (f.t >= f.dur) { f.update(1); f.end?.(); fxList.splice(i, 1); } }
     const nowGM = worldMin();
@@ -4031,6 +4599,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       } else pl.el.style.opacity = 0;
     }
     bossTick(dt, hp, running);
+    FX().update(dt);
     // 彈幕與箭
     for (let i = shots.length - 1; i >= 0; i--) {
       const s = shots[i], m = s.mesh, step = s.speed * dt;
@@ -4061,12 +4630,13 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   };
   function renderStatus() {
     const html = (status.slow > clock ? '<div class="pc-chip pc-status slow">黏住了・變慢</div>' : '') + (status.poison > clock ? '<div class="pc-chip pc-status poison">中毒</div>' : '') + (status.stink > clock ? '<div class="pc-chip pc-status stink">惡臭</div>' : '') + (status.bind > clock ? '<div class="pc-chip pc-status slow">電網束縛</div>' : '') + (status.stun > clock ? '<div class="pc-chip pc-status poison">麻痺！</div>' : '')
+      + (ward.until > clock && ward.hp > 0 ? `<div class="pc-chip pc-status buff">魔法護衣 ${ward.hp}・${Math.max(1, Math.ceil(ward.until - clock - 1e-9))} 秒</div>` : '')
       + (buffs.haste > clock ? `<div class="pc-chip pc-status buff">風之加護 ${Math.ceil(buffs.haste - clock)}s</div>` : '') + (buffs.guard > clock ? `<div class="pc-chip pc-status buff">岩石護壁 ${Math.ceil(buffs.guard - clock)}s</div>` : '') + (aiming ? `<div class="pc-chip pc-status buff">瞄準中：${ITEMS[aiming.id].use.label}（右鍵取消）</div>` : '');
     const el = $('pc-stat'); if (el.innerHTML !== html) el.innerHTML = html;
   }
   // 讀檔：恢復上次選擇的魔法（第 17 節）
   if (st.magic.selected && learned(st.magic, st.magic.selected)) preparing = { id: st.magic.selected, charging: false, t: 0, ready: false, aim: null };
-  updateKeyHints(); hud(); renderFocus(); renderSpellChip(); requestAnimationFrame(tick);
+  updateKeyHints(); hud(); renderFocus(); renderSpellChip(); H.onStep(tick);
   prompt.addEventListener('click', () => { if (!mode && !wheel && !preparing?.charging && near?.kind === 'craft') interact(near); });
   window.__shop = { state: st, open, close, buy, sell, equipAt, unequip, useAt, useHot, attack, foes, shots, stats, takeQuest, interact: (k) => interact(k), say: sayTo, erin: () => sayTo(erinMenu()), advance, choose,
     ...(capture ? { advanceWorldTime, postingsFor, boardConfig: BOARD, setKey, bagLimit, pickRange,
@@ -4074,10 +4644,24 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       save: () => save(st) } : {}),
     elements: ELEMENTS, spells: SPELLS, magicConfig: MAGIC, elementMul, castSpell, prepareSpell, cancelSpell,
     get pendingSpells() { return pendingSpells.map((p) => ({ ...p })); },
-    statusConfig: STATUS, groundConfig: GROUND, weaponConfig: WEAPON_ATTACK, applyEffect, effDef, spellCost, spellDamage, researchNeed, spellCooldownOf,
+    statusConfig: STATUS, groundConfig: GROUND, weaponConfig: WEAPON_ATTACK, applyEffect, effDef, spellCost, spellDamage, spellCooldownOf,
     pickup, discardAt, spawnGround, nearGround, get ground() { return st.ground.map((g) => ({ ...g })); }, get gfxStats() { return gfx ? gfx.stats() : null; },
+    ...(capture ? {
+      combineResearch, researchPreview, researchRules: RESEARCH,
+      chainHits: () => chainHits.map(({ from, to, ...event }) =>
+        ({ ...event, from: foes.indexOf(from) < 0 ? from.key : foes.indexOf(from),
+          to: foes.indexOf(to) < 0 ? to.key : foes.indexOf(to) })),
+      spellFxEvents: () => spellFxEvents.slice(),
+      statusFx: (f) => mfx?.statusSnapshot(f.h.group) ?? {},
+      wardFx: () => mfx?.wardSnapshot() ?? null,
+      foeFxBounds: (f) => mfx?.bodySnapshot(f.h.group),
+      activeSpellFx: () => mfx?.visualSnapshot() ?? [],
+      researchReachability: () => reachableSpells(SPELLS, Object.keys(ELEMENTS), renewableMaterials()),
+      researchLog: () => [...st.magic.combinations, ...Object.keys(st.magic.failedCombinations)],
+      resetResearchTestCast: () => { focus = MAGIC.focusMax; ward = { hp: 0, until: 0 }; FX().wardEnd(); renderFocus(); },
+    } : {}),
     openWheel, closeWheel, get wheel() { return wheel && { ...wheel }; }, get press() { return press && { ...press }; }, get uiArt() { return !!UIART; }, get groundFx() { return !!gfx; },
-    heroWidth, stsOf: (f) => ({ ...(f.sts || {}) }), items: ITEMS, get attacks() { return attack.count || 0; }, get weaponCool() { return cool; }, fxStats: () => (mfx && mfx.stats ? mfx.stats() : null), get fxReady() { return !!mfx; }, openResearch, studySpell, chooseTalents, proficiency,
+    heroWidth, stsOf: (f) => ({ ...(f.sts || {}) }), items: ITEMS, get attacks() { return attack.count || 0; }, get weaponCool() { return cool; }, fxStats: () => (mfx && mfx.stats ? mfx.stats() : null), get fxReady() { return !!mfx; }, openResearch, chooseTalents, proficiency,
     get magic() { return { ...structuredClone(st.magic), focus, now: clock, cooldowns: { ...spellCooldowns }, preparing: preparing && { ...preparing } }; },
     recipes: RECIPES, craftSettings: CRAFT, openCraft, sellPrice,
     craft: (id, { accuracy = 1, coverage = accuracy } = {}) => {
@@ -4087,5 +4671,8 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     get stamina() { return stamina; }, status, aimAt, toScreen, bosses, inter, world, get mode() { return mode; }, get cook() { return cook; }, _hurt: (d, why, k) => hurt(d, why, k), _add: (id, n, extra) => { const r = add(id, n, extra); commit(); return r; }, useStone, cancelAim, castAim, get aiming() { return aiming; }, hotAssign, get buffs() { return { ...buffs, now: clock }; }, get dying() { return dying; }, get safeUntil() { return safeUntil; },
     get near() { return near; }, shopOpen, shopRemark, get talkText() { return talk ? talk.pages.map((p) => p.text) : null; },
     reset: () => { localStorage.removeItem(SAVE); localStorage.removeItem(SAVE_V1); location.reload(); } };
+  if (capture) Object.defineProperty(window.__shop, 'researchWard', {
+    get: () => ward.until > clock ? { ...ward } : { hp: 0, until: 0 },
+  });
   return window.__shop;
 }
