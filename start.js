@@ -8,10 +8,21 @@ const DEFAULT_HERO = './assets/hero.png';
 // ---- 這個瀏覽器裡的小倉庫（IndexedDB）；私密瀏覽等不能用的情況，就只在這次遊玩中記著 ----
 const mem = {};
 let dbP = null;
-const db = () => (dbP ||= new Promise((res, rej) => { const r = indexedDB.open('papercraft-town', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
-const req = (mode, fn) => db().then((d) => new Promise((res, rej) => { const t = d.transaction('kv', mode), q = fn(t.objectStore('kv')); t.oncomplete = () => res(q.result); t.onerror = () => rej(t.error); }));
+// 有些瀏覽器（部分 iOS Safari、App 內建瀏覽器）的 IndexedDB 會一直沒有回應：每個動作都有時限，逾時就當作不能用
+const IDB_MS = 3000;
+const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + ' 逾時')), ms))]);
+let idbGaveUp = false;
+const db = () => (dbP ||= withTimeout(new Promise((res, rej) => {
+  const r = indexedDB.open('papercraft-town', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('kv');
+  r.onsuccess = () => { const d = r.result; if (idbGaveUp) { d.close(); return; } d.onversionchange = () => { d.close(); dbP = null; }; res(d); };
+  r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error('IndexedDB 被其他分頁占用'));
+}), IDB_MS, 'IndexedDB').catch((e) => { idbGaveUp = true; dbP = Promise.reject(e); dbP.catch(() => {}); throw e; }));
+const req = (mode, fn) => db().then((d) => { let t; return withTimeout(new Promise((res, rej) => { t = d.transaction('kv', mode); const q = fn(t.objectStore('kv')); t.oncomplete = () => res(q.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('交易中止')); }), IDB_MS, 'IndexedDB').catch((e) => { try { t && t.abort(); } catch (er) { /* 已結束 */ } throw e; }); });
 const kvGet = async (k) => { try { return await req('readonly', (s) => s.get(k)); } catch (e) { return mem[k]; } };
 const kvSet = async (k, v) => { mem[k] = v; try { await req('readwrite', (s) => s.put(v, k)); return true; } catch (e) { return false; } };
+// localStorage 可能整個被封鎖（讀取就拋錯）：讀不到當作沒有存檔，仍然可以開始遊戲
+const lsGet = (k) => { try { return window.localStorage.getItem(k); } catch (e) { return null; } };
 
 const blobToDataURL = (b) => new Promise((res) => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); });
 const loadImage = (src) => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('圖片讀不出來')); im.src = src; });
@@ -102,11 +113,11 @@ function autoCut(px, w, h, strength) {
 // ---- 去背編輯畫面 ----
 function editor(root, file) {
   return new Promise(async (done) => {
-    const source = URL.createObjectURL(file);
-    let img;
-    try { img = await loadImage(source); }
+    let img, source = null;
+    try { source = URL.createObjectURL(file); img = await loadImage(source); }
     catch { alert('這個檔案打不開，請換一張 PNG 或 JPG 圖片。'); return done(null); }
-    finally { URL.revokeObjectURL(source); }
+    finally { if (source) URL.revokeObjectURL(source); }
+    try {
     const MAX = 1100, k = Math.min(1, MAX / Math.max(img.width, img.height));
     const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
     const src = document.createElement('canvas'); src.width = w; src.height = h;
@@ -149,7 +160,7 @@ function editor(root, file) {
     root.querySelector('[data-act=undo]').addEventListener('click', () => { if (undo.length) { mask = undo.pop(); render(); } });
     root.querySelector('[data-act=reset]').addEventListener('click', () => { pushUndo(); mask = autoCut(px, w, h, strength).mask; render(); });
     root.querySelector('[data-act=cancel]').addEventListener('click', () => done(null));
-    root.querySelector('[data-act=ok]').addEventListener('click', async () => {
+    root.querySelector('[data-act=ok]').addEventListener('click', async () => { try {
       // 裁到角色的範圍、邊緣收一點再柔化（紙卡的切邊才乾淨），太大就縮小
       let x0 = w, y0 = h, x1 = -1, y1 = -1;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (mask[y * w + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
@@ -162,15 +173,16 @@ function editor(root, file) {
       const fc = fin.getContext('2d'); fc.scale(sc, sc); fc.translate(pad - x0, pad - y0);
       fc.drawImage(src, 0, 0);
       fc.globalCompositeOperation = 'destination-in'; fc.filter = 'blur(0.8px)'; fc.drawImage(m, 0, 0);
-      fin.toBlob((b) => done(b), 'image/png');
-    });
+      fin.toBlob((b) => { if (!b) alert('角色圖片存不起來，請換一張小一點的圖片。'); done(b || null); }, 'image/png');
+    } catch (er) { alert('角色圖片處理失敗，請換一張小一點的圖片。'); done(null); } });
+    } catch (er) { alert('這張圖片處理失敗（可能太大），請換一張小一點的 PNG 或 JPG。'); done(null); }
   });
 }
 
 // ---- 存檔的匯出與匯入（一個 .json 檔：遊戲進度＋自己的角色圖） ----
 async function exportSave() {
   const hero = await kvGet('hero'), use = await kvGet('useCustom');
-  const data = { game: 'papercraft-town', v: 1, at: new Date().toISOString(), save: localStorage.getItem(SAVE_KEY), hero: hero ? await blobToDataURL(hero) : null, useCustom: !!use };
+  const data = { game: 'papercraft-town', v: 1, at: new Date().toISOString(), save: lsGet(SAVE_KEY), hero: hero ? await blobToDataURL(hero) : null, useCustom: !!use };
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
   const d = new Date(); a.download = `紙雕小鎮存檔_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.json`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -207,8 +219,9 @@ export async function runStart() {
   let heroBlob = await kvGet('hero'), useCustom = !!(await kvGet('useCustom')) && !!heroBlob, url = null, msg = '';
   return new Promise((finish) => {
     const show = () => {
-      if (url) URL.revokeObjectURL(url); url = useCustom ? URL.createObjectURL(heroBlob) : null;
-      const hasSave = !!localStorage.getItem(SAVE_KEY);
+      if (url) URL.revokeObjectURL(url); url = null;
+      if (useCustom) { try { url = URL.createObjectURL(heroBlob); } catch (e) { useCustom = false; } }
+      const hasSave = !!lsGet(SAVE_KEY);
       root.innerHTML = `<div class="st-card"><h1 class="st-title">紙雕異世界小鎮</h1><div class="st-sub">一座從書頁裡彈起來的冒險者小鎮</div>
         <div class="st-main"><div class="st-hero"><img alt="你的角色" src="${url || DEFAULT_HERO}"></div>
           <div class="st-btns">
@@ -223,10 +236,15 @@ export async function runStart() {
       msg = '';
     };
     show();
+    window.__boot?.stage('menu');    // 開始畫面已經可以操作：載入看門狗暫停計時
     root.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-act]'); if (!b || !root.querySelector('.st-title')) return;
       const act = b.dataset.act;
-      if (act === 'go') { if (url) URL.revokeObjectURL(url); root.remove(); style.remove(); finish({ src: useCustom ? URL.createObjectURL(heroBlob) : DEFAULT_HERO, custom: useCustom }); }
+      if (act === 'go') {
+        let src = DEFAULT_HERO, custom = false;
+        if (useCustom) { try { src = URL.createObjectURL(heroBlob); custom = true; } catch (er) { /* 自訂圖壞了：用預設角色 */ } }
+        if (url) URL.revokeObjectURL(url); root.remove(); style.remove(); finish({ src, custom });
+      }
       else if (act === 'toggle') { useCustom = !useCustom; await kvSet('useCustom', useCustom); show(); }
       else if (act === 'upload') {
         const f = await pickFile('image/png,image/jpeg,image/webp'); if (!f) return;
@@ -237,7 +255,7 @@ export async function runStart() {
       } else if (act === 'export') { await exportSave(); msg = '存檔已經下載了，請好好保管這個 .json 檔。'; show(); }
       else if (act === 'import') {
         const f = await pickFile('application/json,.json'); if (!f) return;
-        if (localStorage.getItem(SAVE_KEY) && !confirm('匯入會覆蓋這個瀏覽器裡現在的進度，確定嗎？')) return;
+        if (lsGet(SAVE_KEY) && !confirm('匯入會覆蓋這個瀏覽器裡現在的進度，確定嗎？')) return;
         try { await importSave(f); heroBlob = await kvGet('hero'); useCustom = !!(await kvGet('useCustom')) && !!heroBlob; msg = '存檔匯入完成！'; } catch (er) { msg = er instanceof SyntaxError ? '匯入失敗：檔案格式不對' : '匯入失敗：' + (er.message || '檔案格式不對'); }
         show();
       }

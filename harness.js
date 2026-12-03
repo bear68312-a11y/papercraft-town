@@ -115,7 +115,21 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
   if (Q.has('capture')) document.getElementById('hint')?.remove();
 
   // ---- renderer, the output frame, camera, paper ------------------------------------------------------------------
-  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  let renderer;
+  try { renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' }); }
+  catch (e) { throw new Error('無法開啟 3D 畫面（WebGL2）：' + ((e && e.message) || e)); }
+  // 3D 畫面被系統收回（記憶體不足、切到背景太久）：說明並提供重新載入，不讓畫面無聲地停住
+  renderer.domElement.addEventListener('webglcontextlost', (ev) => {
+    ev.preventDefault();
+    if (window.__papercraft && window.__papercraft.ready) {
+      if (document.getElementById('gl-lost')) return;
+      const d = document.createElement('div'); d.id = 'gl-lost';
+      d.style.cssText = 'position:fixed;inset:0;z-index:400;display:grid;place-items:center;background:rgba(205,201,166,.92);color:#5a3a2a;font:700 18px var(--game-font);text-align:center;padding:16px';
+      d.innerHTML = '<div>3D 畫面被瀏覽器暫停了（可能是裝置記憶體不足）。<br>請重新載入繼續（最近一次存下的進度會保留）。<br><button type="button" style="margin-top:12px;font:700 16px var(--game-font);color:#fff8ea;background:#7a4a78;border:2px solid #4a2a48;border-radius:10px;padding:10px 18px;cursor:pointer" onclick="location.reload()">重新載入</button></div>';
+      document.body.appendChild(d);
+    } else window.__boot?.fail('3D 畫面被瀏覽器中止（可能是裝置記憶體不足）');
+  });
+  renderer.domElement.addEventListener('webglcontextrestored', () => document.getElementById('gl-lost')?.remove());
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.BasicShadowMap;     // the PCSS patch reads raw depth
   document.body.appendChild(renderer.domElement);

@@ -27,8 +27,33 @@ import { initGame } from './game-ui.js';
 
 // the heroine: the default picture, or the player's own one from the start screen (a blob URL kept in this browser)
 const HERO_SRC = (window.__hero && window.__hero.src) || './assets/hero.png';
-const heroImg = new Image(); heroImg.src = HERO_SRC;
-try { await heroImg.decode(); } catch (e) { heroImg.src = './assets/hero.png'; await heroImg.decode(); }
+window.__boot?.stage('images');
+// 圖片載入：用 onload／onerror 判斷（不單靠 decode()，Safari 的 decode() 偶爾無故失敗），有時限、失敗重試一次，
+// 最後仍失敗就說出是哪個檔案（載入畫面會顯示），不會無聲無息地卡住
+function loadImg(src, tries = 2) {
+  return new Promise((res, rej) => {
+    const im = new Image(); let timer = 0, over = false;
+    const fail = (why) => {
+      if (over) return; over = true; clearTimeout(timer); im.onload = im.onerror = null;
+      if (tries > 1) { const again = src.startsWith('blob:') ? src : src + (src.includes('?') ? '&' : '?') + 'retry=' + Date.now(); loadImg(again, tries - 1).then(res, rej); }
+      else rej(new Error('圖片載入失敗：' + src.replace(/[?#].*$/, '').replace(/^.*\//, '') + '（' + why + '）'));
+    };
+    im.onload = () => {
+      if (over) return; over = true; clearTimeout(timer);
+      if (!im.naturalWidth) { over = false; return fail('檔案損壞'); }
+      // 先解碼好再用（最多等 3 秒；解碼失敗也沒關係，onload 已經代表圖片可以畫）
+      const dec = im.decode ? im.decode().catch(() => {}) : Promise.resolve();
+      Promise.race([dec, new Promise((r) => setTimeout(r, 3000))]).then(() => res(im));
+    };
+    im.onerror = () => fail('讀不到');
+    timer = setTimeout(() => fail('逾時'), 20000);
+    im.src = src;
+  });
+}
+let heroImg;
+try { heroImg = await loadImg(HERO_SRC, HERO_SRC.startsWith('blob:') ? 1 : 2); }
+catch (e) { if (HERO_SRC === './assets/hero.png') throw e; heroImg = await loadImg('./assets/hero.png'); }
+window.__boot?.stage('build');
 
 // ---- 1. palette (derived from the brief and the heroine: lilac, gold and cream; the roofs carry the colour) --------
 const C = {
@@ -400,16 +425,17 @@ const innSign = () => [[[-0.14, 0], [0.14, 0], [0.14, 2.1], [1.6, 2.1], [1.6, 3.
 }];
 
 // ---- the guild hall inside: a pop-up room (back wall, side walls, counter, receptionist, quest board, tables) -------
-const receptionistImg = new Image(); receptionistImg.src = './assets/receptionist.png';
-const rosannaImg = new Image(); rosannaImg.src = './assets/rosanna.png'; await rosannaImg.decode();
-// the four shopkeepers (the developer's portraits, cut out)
-const SHOPIMG = Object.fromEntries(await Promise.all(Object.entries(SHOP_INFO).map(async ([k, I]) => { const im = new Image(); im.src = `./assets/${I.img}.png`; await im.decode(); return [k, im]; })));
-// the bosses and the beetle king's brood (the user's monster sheets, cut out: front views, their back views behind)
-const BIMG = Object.fromEntries(await Promise.all(['bear_calm', 'bear_calm_back', 'bear_rage', 'bear_rage_back', 'spider', 'spider_back', 'king', 'baby', 'baby_back'].map(async (k) => { const im = new Image(); im.src = `./assets/${k}.png`; await im.decode(); return [k, im]; })));
+// (all of these are fetched at once: the shopkeepers are the developer's portraits, the bosses and the beetle king's
+// brood the user's monster sheets, cut out: front views, their back views behind)
+window.__boot?.stage('images');
+const BOSS_KEYS = ['bear_calm', 'bear_calm_back', 'bear_rage', 'bear_rage_back', 'spider', 'spider_back', 'king', 'baby', 'baby_back'];
+const [receptionistImg, rosannaImg, spiritImg, spiritBackImg, SHOPIMG, BIMG] = await Promise.all([
+  loadImg('./assets/receptionist.png'), loadImg('./assets/rosanna.png'), loadImg('./assets/spirit_front.png'), loadImg('./assets/spirit_back.png'),
+  Promise.all(Object.entries(SHOP_INFO).map(async ([k, I]) => [k, await loadImg(`./assets/${I.img}.png`)])).then(Object.fromEntries),
+  Promise.all(BOSS_KEYS.map(async (k) => [k, await loadImg(`./assets/${k}.png`)])).then(Object.fromEntries),
+]);
+window.__boot?.stage('build');
 const BOSSES = [];
-const spiritImg = new Image(); spiritImg.src = './assets/spirit_front.png';
-const spiritBackImg = new Image(); spiritBackImg.src = './assets/spirit_back.png';
-await Promise.all([receptionistImg.decode(), spiritImg.decode(), spiritBackImg.decode()]);
 const backWallPaint = (P) => {
   const { box } = P, W = box.w, x0 = box.x0;
   P.gradient(P2.shade(C.plasterB, 0.04), P2.shade(C.plasterB, -0.1)); P.felt(0.35);
@@ -1127,7 +1153,9 @@ function buildMeadow() {
 
 // a slime: the user's slime-family art as a laminated cutout. Three forms (the sheet's 藍色 / 藍綠色 / 白鐵色): the
 // meadow breeds the acid ones, the old woods by the shrine the rare metal ones, the rest are common blue
-const slimeImgs = Object.fromEntries(await Promise.all(['blue', 'teal', 'metal'].map(async (k) => { const im = new Image(); im.src = `./assets/slime_${k}.png`; await im.decode(); return [k, im]; })));
+window.__boot?.stage('images');
+const slimeImgs = Object.fromEntries(await Promise.all(['blue', 'teal', 'metal'].map(async (k) => [k, await loadImg(`./assets/slime_${k}.png`)])));
+window.__boot?.stage('build');
 function slimeAt(x, z, scale = 1, variant = null) {
   if (!variant) { const r = rnd(); variant = x < -24 ? (r < 0.6 ? 'metal' : 'teal') : x > 20 ? (r < 0.7 ? 'teal' : 'blue') : (r < 0.15 ? 'teal' : 'blue'); }
   const card = imageCard(slimeImgs[variant], { height: 1.45, paper: H.paper, back: 'mirror', rim: 0.03, thickness: 0.05, contact: 0.2 });
@@ -1481,3 +1509,5 @@ if (!flags.TEST) {
 }
 initGame({ H, world: WORLD, inter: INTER, bosses: BOSSES, foes: LIFE.creatures.filter(([, b]) => b !== 'pet').map(([h, b, variant]) => ({ h, kind: b === 'float' ? 'spirit' : variant === 'baby' ? 'beetle' : 'slime', variant: variant || 'blue' })), fx: LIFE.fx, swing: HERO_SWING,
   portraits: { erin: './assets/receptionist.png', hero: heroImg.src, rosanna: './assets/rosanna.png', ...Object.fromEntries(Object.entries(SHOP_INFO).map(([k, I]) => ['shop_' + k, `./assets/${I.img}.png`])) } });
+// 遊戲介面也初始化完成：載入遮罩要等到這一步才撤（3D 場景好了但介面失敗時，遮罩會顯示錯誤而不是露出壞掉的畫面）
+window.__gameReady = true;

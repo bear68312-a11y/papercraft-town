@@ -5,9 +5,67 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>紙雕異世界小鎮</title>
 <link rel="icon" href="data:,">
+<!-- 啟動看門狗：最先執行（舊語法），任何階段失敗或太久都在載入畫面上說明原因並提供重試，不會永遠卡在「正在剪紙」 -->
+<script>
+(function () {
+  var STAGE_TEXT = { boot: '準備中', start: '載入開始畫面', menu: '等待開始', engine: '載入 3D 引擎', images: '載入角色與怪物圖片', build: '摺出小鎮', size: '等待畫面尺寸', ready: '完成' };
+  var SLOW_MS = 20000, stage = 'boot', since = Date.now(), failed = false, done = false, diag = [];
+  function el() { return document.getElementById('loading'); }
+  function render(title, detail, showRetry) {
+    var l = el(); if (!l) return;
+    var t = l.querySelector('[data-l=title]'), d = l.querySelector('[data-l=detail]'), b = l.querySelector('[data-l=retry]');
+    if (t) t.textContent = title; if (d) d.textContent = detail || ''; if (b) b.style.display = showRetry ? '' : 'none';
+  }
+  function retry() {
+    // 換另一個 three.js 來源再試一次（第一個來源可能被這個網路擋住）
+    var q = new URLSearchParams(location.search), cur = window.__threeSrc || q.get('cdn') || 'jsdelivr';
+    q.set('cdn', cur === 'unpkg' ? 'jsdelivr' : 'unpkg'); q.set('r', Date.now());
+    location.search = q.toString();
+  }
+  var boot = window.__boot = {
+    diag: diag,
+    stage: function (s) { if (done || failed) return; stage = s; since = Date.now(); diag.push([s, Math.round(performance.now())]); if (s !== 'menu') render('正在剪紙、摺紙中…', STAGE_TEXT[s] || '', false); },
+    fail: function (why, err) {
+      if (done) return; failed = true;
+      var msg = (err && (err.message || String(err))) || '';
+      diag.push(['fail', stage, why, msg]);
+      try { console.error('[啟動失敗]', stage, why, err); } catch (e) {}
+      var l = el(); if (l) { l.style.display = 'grid'; l.style.opacity = 1; l.style.zIndex = 300; }
+      render('載入失敗：' + why, (msg ? '（' + msg + '）' : '') + '　請按「重新載入」再試一次；如果在 LINE、FB、IG 裡開啟，請改用 Chrome 或 Safari 開啟這個網址。', true);
+    },
+    retry: retry,
+    get stageName() { return stage; }
+  };
+  function isUp() { return done || (window.__papercraft && window.__papercraft.ready && window.__gameReady); }
+  window.addEventListener('error', function (e) {
+    if (isUp()) return;
+    var t = e.target;
+    // 資源（圖片、字體樣式）錯誤不算啟動失敗；只有程式檔下載失敗才算
+    if (t && t !== window) { if (t.tagName === 'SCRIPT') boot.fail('程式檔案下載失敗', (t.src || '')); return; }
+    if (stage === 'menu') return;    // 開始畫面自己處理上傳、匯入的錯誤
+    boot.fail('程式發生錯誤', e.error || e.message);
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) { if (!isUp() && stage !== 'menu') boot.fail('程式發生錯誤', e.reason); });
+  // 相容性：沒有 import map（iOS 16.3 以前的 Safari 等）或沒有 WebGL2，遊戲無法執行，直接說明
+  var noMap = !(window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports('importmap'));
+  var noGL = false;
+  try { var c = document.createElement('canvas'); noGL = !(window.WebGL2RenderingContext && c.getContext('webgl2')); } catch (e) { noGL = true; }
+  boot.unsupported = noMap ? '瀏覽器版本太舊（請把 iPhone／iPad 更新到 iOS 16.4 以上，或改用最新版 Chrome、Edge、Safari）'
+    : noGL ? '這台裝置或瀏覽器無法開啟 3D 畫面（WebGL2）。請改用最新版 Chrome 或 Safari，並確認瀏覽器的「硬體加速」已開啟' : '';
+  // 看門狗：機器在做事的階段太久就提示；等待玩家按「開始」的期間不算
+  setInterval(function () {
+    if (done) return;
+    if (window.__papercraft && window.__papercraft.ready && window.__gameReady) { done = true; diag.push(['ready', Math.round(performance.now())]); var l = el(); if (l) { l.style.opacity = 0; setTimeout(function () { l.remove(); }, 700); } return; }
+    if (failed || stage === 'menu') return;
+    var waited = Date.now() - since;
+    if (waited > SLOW_MS) render('正在剪紙、摺紙中…', (STAGE_TEXT[stage] || '') + '，比平常久了一點（' + Math.round(waited / 1000) + ' 秒）。網路或裝置較慢時請再等等，或按「重新載入」。', true);
+  }, 500);
+})();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Huninn&display=swap" rel="stylesheet">
+<!-- 字體不擋住遊戲：連不上 Google Fonts 時就用系統字體 -->
+<link href="https://fonts.googleapis.com/css2?family=Huninn&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
   :root { --game-font: "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif; font-family: var(--game-font); }
   :is(button,input,select,textarea,kbd,svg text) { font-family: inherit; }
@@ -15,35 +73,43 @@
   canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
   .hint { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); font: 15px/1.3 var(--game-font);
           color: #fff8ea; opacity: .9; letter-spacing: .06em; pointer-events: none; text-shadow: 0 1px 3px #4a3040; }
+  #loading { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #cdc9a6; color: #5a3a2a; transition: opacity .6s; padding: 16px; box-sizing: border-box; text-align: center; }
+  #loading [data-l=title] { font: 700 22px var(--game-font); letter-spacing: .2em; }
+  #loading [data-l=detail] { font: 15px/1.6 var(--game-font); margin-top: 10px; max-width: 34em; }
+  #loading [data-l=retry] { margin-top: 14px; font: 700 16px var(--game-font); color: #fff8ea; background: #7a4a78; border: 2px solid #4a2a48; border-radius: 10px; padding: 10px 18px; cursor: pointer; }
 </style>
-<!-- the import map is written at load time with a fresh version on every project file, so the browser never runs an
-     old cached copy after an update (three.js itself comes from the CDN, pinned) -->
-<script>
-  (function () {
-    const v = '?v=' + Date.now(), files = ['start.js', 'scene.js', 'harness.js', 'game-ui.js', 'magic-fx.js', 'magic-research.js', 'ground-fx.js', 'ui-art.js', 'lib/paperkit-2d.js', 'lib/paperkit-3d.js', 'lib/paper-life.js', 'lib/paper-motion.js', 'lib/paper-sound.js', 'lib/paper-music.js'];
-    const imports = { three: 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js', 'papercraft/': './' };
-    for (const f of files) { imports['./' + f] = './' + f + v; imports['papercraft/' + f] = './' + f + v; }
-    const s = document.createElement('script'); s.type = 'importmap'; s.textContent = JSON.stringify({ imports }); document.currentScript.after(s);
-  })();
-</script>
 </head>
 <body>
 <div class="hint" id="hint">WASD 走動　·　Shift 奔跑　·　左鍵 朝游標攻擊　·　1~9 快捷鍵（選魔法後長按左鍵蓄力）　·　<span data-key-label="bag">B</span> 背包　·　<span data-key-label="gear">C</span> 裝備　·　<span data-key-label="log">Q</span> 任務　·　<span data-key-label="journal">J</span> 圖鑑　·　E 互動／拾取</div>
-<div id="loading" style="position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:#cdc9a6;font:700 22px var(--game-font);color:#5a3a2a;letter-spacing:.2em;transition:opacity .6s">正在剪紙、摺紙中…</div>
-<script>if (location.search.includes('capture')) document.getElementById('loading').remove();
-(function w(){ if (!document.getElementById('loading')) return; if (window.__papercraft && window.__papercraft.ready) { const l = document.getElementById('loading'); l.style.opacity = 0; setTimeout(() => l.remove(), 700); } else setTimeout(w, 200); })();</script>
-<!-- the world is filled by what the camera can see: wait until the window has a size before building it -->
-<script type="module">
-  // the start screen first: the default heroine or the player's own picture (cut out and kept in this browser only)
-  // Canvas signs are painted once. Give their glyphs a bounded head start.
-  const signGlyphs = '出口冒險者公會旅館綿羊亭本日早餐烤吐司荷包蛋熱牛奶失物招領客房小標準套武器店食品店魔石店裁縫店迷夢森林甲蟲平原紫晶礦坑危險風鈴鎮0123456789F';
-  const signFontReady = Promise.race([document.fonts.load('16px Huninn', signGlyphs).catch(() => {}),
-    new Promise((resolve) => setTimeout(resolve, 1000))]);
-  const { runStart } = await import('./start.js');
-  window.__hero = await runStart();
-  await new Promise((r) => { const f = () => (innerWidth > 0 && innerHeight > 0 ? r() : setTimeout(f, 100)); f(); });
-  await signFontReady;
-  await import('./scene.js');
+<div id="loading"><div><div data-l="title">正在剪紙、摺紙中…</div><div data-l="detail"></div><button type="button" data-l="retry" style="display:none" onclick="__boot.retry()">重新載入</button></div></div>
+<script>
+(function () {
+  if (location.search.includes('capture')) document.getElementById('loading').remove();
+  var boot = window.__boot;
+  if (boot.unsupported) { boot.fail(boot.unsupported); return; }
+  // three.js 的來源：先試 jsDelivr，連不上就換 unpkg（同一版本）；?cdn= 可指定。選定後才寫 import map 與入口程式
+  var SRC = { jsdelivr: 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js', unpkg: 'https://unpkg.com/three@0.187.0/build/three.module.js' };
+  var want = new URLSearchParams(location.search).get('cdn');
+  var order = want === 'unpkg' ? ['unpkg', 'jsdelivr'] : ['jsdelivr', 'unpkg'];
+  function probe(name) {
+    if (!window.fetch || !window.AbortController) return Promise.resolve(true);
+    var ac = new AbortController(), t = setTimeout(function () { ac.abort(); }, 5000);
+    return fetch(SRC[name], { method: 'HEAD', mode: 'cors', signal: ac.signal }).then(function (r) { clearTimeout(t); return r.ok; }, function () { clearTimeout(t); return false; });
+  }
+  function begin(name) {
+    var v = '?v=' + Date.now(), files = ['start.js', 'scene.js', 'harness.js', 'game-ui.js', 'magic-fx.js', 'magic-research.js', 'ground-fx.js', 'ui-art.js', 'lib/paperkit-2d.js', 'lib/paperkit-3d.js', 'lib/paper-life.js', 'lib/paper-motion.js', 'lib/paper-sound.js', 'lib/paper-music.js'];
+    // the import map gets a fresh version on every project file, so the browser never runs an old cached copy after an update
+    var imports = { three: SRC[name], 'papercraft/': './' };
+    for (var i = 0; i < files.length; i++) { imports['./' + files[i]] = './' + files[i] + v; imports['papercraft/' + files[i]] = './' + files[i] + v; }
+    window.__threeSrc = name;
+    var m = document.createElement('script'); m.type = 'importmap'; m.textContent = JSON.stringify({ imports: imports }); document.head.appendChild(m);
+    var s = document.createElement('script'); s.type = 'module'; s.src = './boot.js' + v; document.body.appendChild(s);
+  }
+  // 網址指定了來源（自動或手動換過來源）：直接用它，不再探測
+  if (want && SRC[want]) { begin(want); return; }
+  probe(order[0]).then(function (ok) { return ok ? order[0] : probe(order[1]).then(function (ok2) { if (!ok2) window.__threeProbeFailed = true; return ok2 ? order[1] : order[0]; }); })
+    .then(begin, function () { begin(order[0]); });
+})();
 </script>
 </body>
 </html>
