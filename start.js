@@ -1,5 +1,6 @@
 // 開始畫面：選預設角色或上傳自己的角色圖（在瀏覽器裡去背），匯出／匯入存檔。
 // 圖片只在玩家自己的瀏覽器裡處理，存在這個瀏覽器的 IndexedDB，不會送到任何伺服器。
+import { getLanguage, setLanguage, languageSelect, watchLanguage, t } from './lib/i18n.js';
 import { parseSave } from './game-ui.js';
 
 const SAVE_KEY = 'papercraft-town-save-v2';
@@ -32,6 +33,8 @@ const css = `
 .st-root { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; overflow: auto; padding: 16px; box-sizing: border-box;
   background: radial-gradient(ellipse at 50% 30%, #efe6c8 0%, #d9cfa8 60%, #c9bd94 100%); font: 16px/1.5 var(--game-font); color: #4a3020; }
 .st-root * { box-sizing: border-box; }
+.st-card .paper-language { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 10px 0; }
+.st-card .paper-language select { max-width: 100%; padding: 5px 8px; color: #453125; background: #fff9ec; border: 1px solid #c9ad7e; border-radius: 6px; font: inherit; }
 .st-card { width: min(720px, 100%); background: #fbf6e8; border: 2px solid #c9ad7e; border-radius: 14px; padding: 22px 24px; box-shadow: 4px 6px 0 rgba(90,58,42,.25), 0 18px 40px rgba(60,40,20,.18); }
 .st-title { margin: 0; font-size: clamp(26px, 6vw, 38px); letter-spacing: .12em; color: #5a3a2a; text-align: center; }
 .st-sub { text-align: center; color: #8a6a4a; margin: 2px 0 16px; }
@@ -215,26 +218,37 @@ export async function runStart() {
   if (/capture|test/.test(q)) return { src: DEFAULT_HERO, custom: false };
   const style = document.createElement('style'); style.textContent = css; document.head.appendChild(style);
   const root = document.createElement('div'); root.className = 'st-root'; document.body.appendChild(root);
+  let stopWatching = watchLanguage(root);
   const pickFile = (accept) => new Promise((res) => { const f = document.createElement('input'); f.type = 'file'; f.accept = accept; f.onchange = () => res(f.files[0] || null); f.oncancel = () => res(null); f.click(); });
   let heroBlob = await kvGet('hero'), useCustom = !!(await kvGet('useCustom')) && !!heroBlob, url = null, msg = '';
   return new Promise((finish) => {
     const show = () => {
       if (url) URL.revokeObjectURL(url); url = null;
       if (useCustom) { try { url = URL.createObjectURL(heroBlob); } catch (e) { useCustom = false; } }
-      const hasSave = !!lsGet(SAVE_KEY);
+      const hasSave = !!lsGet(SAVE_KEY) || !!lsGet('papercraft-town-save-v1');
       root.innerHTML = `<div class="st-card"><h1 class="st-title">紙雕異世界小鎮</h1><div class="st-sub">一座從書頁裡彈起來的冒險者小鎮</div>
+        ${languageSelect()}
         <div class="st-main"><div class="st-hero"><img alt="你的角色" src="${url || DEFAULT_HERO}"></div>
           <div class="st-btns">
             <button class="st-btn main" data-act="go">${hasSave ? '▶ 繼續冒險' : '▶ 開始冒險'}</button>
             <button class="st-btn" data-act="upload">📷 上傳自己的角色圖片</button>
             ${heroBlob ? `<button class="st-btn" data-act="toggle">${useCustom ? '改用預設角色' : '改用我上傳的角色'}</button>` : ''}
             <div class="st-row"><button class="st-btn" data-act="export" ${hasSave || heroBlob ? '' : 'disabled'}>💾 匯出存檔</button><button class="st-btn" data-act="import">📂 匯入存檔</button></div>
-            <div class="st-keys"><span class="st-kbd">WASD</span>走動 <span class="st-kbd">Shift</span>奔跑 <span class="st-kbd">左鍵</span>攻擊 <span class="st-kbd">E</span>互動 <span class="st-kbd">B</span>背包 <span class="st-kbd">C</span>裝備 <span class="st-kbd">Q</span>任務 <span class="st-kbd">1~9</span>快捷鍵</div>
+            ${hasSave ? '<button class="st-btn" data-act="restart">🔄 重新開始（清除遊玩紀錄）</button>' : ''}
+            <div class="st-keys"><span class="st-kbd">WASD</span>走動 <span class="st-kbd">Shift</span>奔跑 <span class="st-kbd">左鍵</span>攻擊 <span class="st-kbd">E</span>互動 <span class="st-kbd">B</span>背包 <span class="st-kbd">C</span>裝備 <span class="st-kbd">F</span>能力 <span class="st-kbd">J</span>圖鑑 <span class="st-kbd">Q</span>任務 <span class="st-kbd">1~9</span>快捷鍵</div>
           </div></div>
         <div class="st-msg">${msg}</div>
         <div class="st-note">🔒 你上傳的圖片只在你自己的瀏覽器裡去背、保存，不會上傳到任何伺服器。遊戲進度也存在這個瀏覽器裡：換電腦或清除瀏覽資料前，記得先「匯出存檔」。重新整理網頁就會回到這個畫面。</div></div>`;
       msg = '';
     };
+    root.addEventListener('change', (e) => {
+      if (!e.target.matches('[data-language]') || e.target.value === getLanguage()) return;
+      stopWatching();
+      setLanguage(e.target.value);
+      show();
+      stopWatching = watchLanguage(root);
+      root.querySelector('[data-language]').focus();
+    });
     show();
     window.__boot?.stage('menu');    // 開始畫面已經可以操作：載入看門狗暫停計時
     root.addEventListener('click', async (e) => {
@@ -243,7 +257,7 @@ export async function runStart() {
       if (act === 'go') {
         let src = DEFAULT_HERO, custom = false;
         if (useCustom) { try { src = URL.createObjectURL(heroBlob); custom = true; } catch (er) { /* 自訂圖壞了：用預設角色 */ } }
-        if (url) URL.revokeObjectURL(url); root.remove(); style.remove(); finish({ src, custom });
+        if (url) URL.revokeObjectURL(url); stopWatching(); root.remove(); style.remove(); finish({ src, custom });
       }
       else if (act === 'toggle') { useCustom = !useCustom; await kvSet('useCustom', useCustom); show(); }
       else if (act === 'upload') {
@@ -253,9 +267,22 @@ export async function runStart() {
         if (blob) { heroBlob = blob; useCustom = true; const ok = (await kvSet('hero', blob)) && (await kvSet('useCustom', true)); msg = ok ? '角色已經存好了！' : '（這個瀏覽器不能長期保存圖片，這次遊玩可以用，下次要重新上傳）'; }
         show();
       } else if (act === 'export') { await exportSave(); msg = '存檔已經下載了，請好好保管這個 .json 檔。'; show(); }
+      else if (act === 'restart') {
+        // 清除遊玩紀錄：從第一章開場重新開始；角色圖片保留。原本的進度先備份一份（papercraft-town-save-v2-backup-restart），不會直接消失
+        if (!confirm('要清除這個瀏覽器裡的遊玩紀錄，從第一章開場重新開始嗎？\n（金錢、道具、魔法、委託都會歸零；你上傳的角色圖片會保留。舊進度會另外備份一份。）')) return;
+        try {
+          const old = lsGet(SAVE_KEY);
+          if (old) localStorage.setItem(SAVE_KEY + '-backup-restart', old);
+          const v1 = lsGet('papercraft-town-save-v1');
+          if (v1) localStorage.setItem('papercraft-town-save-v1-backup-restart', v1);
+          localStorage.removeItem(SAVE_KEY); localStorage.removeItem('papercraft-town-save-v1');
+          msg = '遊玩紀錄已清除，按「開始冒險」從第一章開始。';
+        } catch (er) { msg = '這個瀏覽器不允許清除紀錄（可能是無痕模式或封鎖了網站資料）。'; }
+        show();
+      }
       else if (act === 'import') {
         const f = await pickFile('application/json,.json'); if (!f) return;
-        if (lsGet(SAVE_KEY) && !confirm('匯入會覆蓋這個瀏覽器裡現在的進度，確定嗎？')) return;
+        if (lsGet(SAVE_KEY) && !confirm(t('匯入會覆蓋這個瀏覽器裡現在的進度，確定嗎？'))) return;
         try { await importSave(f); heroBlob = await kvGet('hero'); useCustom = !!(await kvGet('useCustom')) && !!heroBlob; msg = '存檔匯入完成！'; } catch (er) { msg = er instanceof SyntaxError ? '匯入失敗：檔案格式不對' : '匯入失敗：' + (er.message || '檔案格式不對'); }
         show();
       }

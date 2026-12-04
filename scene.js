@@ -1,3 +1,4 @@
+import { t } from './lib/i18n.js';
 // 紙雕異世界小鎮 — a pop-up isekai market town; the heroine is the user's own character art as a laminated cutout.
 //
 // PAPER SPEC
@@ -19,11 +20,13 @@
 // LIFE     drifting petals, butterflies at the flower beds, a flock of birds, cloud shadows, slimes that hop and shy away
 // SOUND    the harness's soft flaps and footsteps only
 import * as P2 from 'papercraft/lib/paperkit-2d.js';
-import { layeredCard, clusterLayout, boxFold, prismFold, imageCard, makeCard } from 'papercraft/lib/paperkit-3d.js';
+import { layeredCard, clusterLayout, boxFold, prismFold, makeCard } from 'papercraft/lib/paperkit-3d.js';
 import { createLife } from 'papercraft/lib/paper-life.js';
 import { createHarness } from './harness.js';
 import { MINT_LEAF, MINT_STEMS, MINT_LEAVES, MINT_FLOWERS } from './ui-art.js';
-import { initGame } from './game-ui.js';
+import { createCharacterCards } from './lib/character-directions.js';
+import { createStaffNavigation } from './lib/staff-navigation.js';
+import { initGame, HOURS, SHOPS } from './game-ui.js';
 
 // the heroine: the default picture, or the player's own one from the start screen (a blob URL kept in this browser)
 const HERO_SRC = (window.__hero && window.__hero.src) || './assets/hero.png';
@@ -70,13 +73,14 @@ const PL = { x: roadX(-10), z: -10, r: 7.5 };
 const laneZ = (x) => PL.z + Math.sin((x - PL.x) * 0.11) * 2.2 + (x - PL.x) * 0.12;
 const lanePts = Array.from({ length: 181 }, (_, i) => { const x = -85 + i * 0.75; return [x, laneZ(x)]; });   // ends before the guild's backstage
 // west of the town: 迷夢森林 (forest), 甲蟲平原 (plains), 紫晶礦坑 (mine); the lane runs on as a dirt road
+const DORMANT_WEST = false;
 const REGION = { forest: [-97, -50], plains: [-142, -97], mine: [-180, -142] };
 const regionOf = (x) => (x < REGION.mine[1] ? 'mine' : x < REGION.plains[1] ? 'plains' : x < REGION.forest[1] ? 'forest' : 'town');
-const westPts = Array.from({ length: 181 }, (_, i) => { const x = -178 + i * 0.75; return [x, laneZ(x)]; });
+const westPts = Array.from({ length: DORMANT_WEST ? 181 : 72 }, (_, i) => { const x = (DORMANT_WEST ? -178 : -96) + i * 0.75; return [x, laneZ(x)]; });
 const HERO_AT = [roadX(1.5) - 0.3, 1.5];
 // the town the heroine may walk (extended: west woods, east meadow, the north road), and the guild hall's INSIDE: a
 // pop-up room built on a far corner of the same page, ringed by dark backstage paper; the door takes her there
-const TOWN = { x0: -176, x1: 46, z0: -48, z1: 15 };   // x0: the far end of the mine (the town itself ends near x -46)
+const TOWN = { x0: DORMANT_WEST ? -176 : -96, x1: 46, z0: -48, z1: 15 };   // x0: the far end of the mine (the town itself ends near x -46)
 const ROOM = { x: 112, z: 0, w: 26, d: 16 };            // centre, width (x), depth (z): back wall at z - d/2 + 1
 const INN = { x: 112, z: -38, w: 28, d: 18 };            // the inn 綿羊亭's inside, further along the same backstage
 const inR = (R, x, z, m = 0) => Math.abs(x - R.x) < R.w / 2 - 1 - m && z > R.z - R.d / 2 + 1.4 + m && z < R.z + R.d / 2 - m;
@@ -85,7 +89,10 @@ const INN2 = { x: 112, z: 27, w: 30, d: 10 };
 const ROOMS2 = { small: { x: 90, z: 62, w: 14, d: 12 }, std: { x: 112, z: 62, w: 16, d: 12 }, suite: { x: 134, z: 62, w: 18, d: 12 } };
 // the four shops (更新項目 08): each opens from a plaza house; their insides stand in a row on the backstage's north end
 // (a 2 x 2 grid, far enough apart that the room's camera never sees the next shop)
-const SHOPR = { weapon: { x: 84, z: -76, w: 16, d: 13 }, food: { x: 116, z: -76, w: 16, d: 13 }, stone: { x: 84, z: -106, w: 16, d: 13 }, tailor: { x: 116, z: -106, w: 16, d: 13 } };
+const SHOPR = {
+  weapon: { x: 82, z: -74, w: 26, d: 18 }, food: { x: 116, z: -74, w: 26, d: 18 },
+  stone: { x: 82, z: -106, w: 26, d: 18 }, tailor: { x: 116, z: -106, w: 26, d: 18 },
+};
 const SHOP_INFO = {
   weapon: { name: '武器店', sign: ['武器', '鍛冶'], col: '#7a3a2e', wall: ['#e6d6c2', '#c8b29a'], img: 'npc_weapon', h: 5.3, home: 12, floor: ['#a08a72', '#8e7862', '#7a3a2e', C.gold] },
   food:   { name: '食品店', sign: ['食品', '麵包'], col: '#8a5a2a', wall: ['#f4e4c4', '#dcc49c'], img: 'npc_food', h: 4.8, home: 11, floor: ['#c8a070', '#b48a5c', '#a8503a', '#f3e6c8'] },
@@ -93,7 +100,7 @@ const SHOP_INFO = {
   tailor: { name: '裁縫店', sign: ['裁縫', '布料'], col: '#a85a78', wall: ['#f6e2e4', '#dcbec4'], img: 'npc_tailor', h: 5.0, home: 3, floor: ['#d0aa80', '#bc966c', '#c87890', '#f3e6c8'] },
 };
 const inRoom = (x, z, m = 0) => inR(ROOM, x, z, m) || inR(INN, x, z, m) || inR(INN2, x, z, m) || Object.values(ROOMS2).some((R) => inR(R, x, z, m)) || Object.values(SHOPR).some((R) => inR(R, x, z, m));
-const VIEW_TOWN = 64, VIEW_ROOM = 38;
+const VIEW_TOWN = 50, VIEW_ROOM = 38;
 const ZOOM = { min: .7, max: 2.5, rate: .0012, damping: 12 };
 let zoomTarget = 1, zoomScale = 1;                   // camera distance outside / inside
 
@@ -101,6 +108,29 @@ let zoomTarget = 1, zoomScale = 1;                   // camera distance outside 
 const H = createHarness({ ground: C.ground, view: { pitch: 47, dist: VIEW_TOWN, target: [PL.x + 1, 1.5, -7] }, bounds: { x0: -200, x1: 150, z0: -126, z1: 80 }, play: true, autoOpen: false,
   walkArea: { x0: TOWN.x0, x1: 145, z0: -114, z1: 70 }, subject: HERO_AT });
 const { walk, flags } = H;
+const directionKeys = [
+  'hero', 'receptionist', 'rosanna', 'npc_weapon', 'npc_food', 'npc_stone', 'npc_tailor',
+  'bear_calm', 'bear_rage', 'spirit_front', 'slime_blue', 'slime_teal', 'slime_metal',
+];
+const directionAtlases = Object.fromEntries(await Promise.all(directionKeys.map(async (key) => [
+  key, await loadImg(`./assets/${key}_directions.webp`, 1).catch(() => loadImg(`./assets/${key}_directions.png`,1).catch(() => null)),
+])));
+const characters = createCharacterCards(H, directionAtlases);
+H.beforeRender = characters.update;
+const stageActors = new Map(), staff = [], staffNav = createStaffNavigation(walk);
+const outdoorStaffBounds = ([x,z]) => x >= -35 && x <= TOWN.x1 - 1 && z >= -39 && z <= TOWN.z1 - 1;
+const staffNames = { erin:'艾琳', rosanna:'露珊娜', weapon:'德坎', food:'瑪芮', stone:'賽洛斐爾', tailor:'妮珂' };
+const staffMarker = (key, height, street = false) => ({
+  kind:'npc', id: key === 'erin' || key === 'rosanna' ? key : 'shop_' + key,
+  shop: SHOP_INFO[key] ? key : undefined, staffKey:key, street, x:0, z:0, y:height+1, r:2.7,
+  label:'和' + staffNames[key] + '說話',
+});
+function staffStation(key, handle, art, height, room, rounds) {
+  const service = INTER.find((it) => it.kind === 'npc' && it.id === staffMarker(key,height).id);
+  const home = handle.group.position;
+  staff.push({ key, handle, art, height, room, rounds, service, marker:staffMarker(key,height),
+    home:[home.x,home.z], contains:([x,z]) => inR(room,x,z), idle:2, round:0, pace:0 });
+}
 walk.block((x, z) => x > TOWN.x1 && !inRoom(x, z));     // between the town and the room: nothing to walk on
 walk.block((x, z) => x <= TOWN.x1 && z > TOWN.z1);       // the town's own south edge (the walk area runs further south for the inn's 2F)
 walk.block((x, z) => x <= TOWN.x1 && z < TOWN.z0);       // and its north edge (the walk area runs further north for the shops)
@@ -116,15 +146,15 @@ H.printGround(({ g, ppu, X, Z, rnd, washes, torn, band, bandOf, drifts }) => {
   // the west: a torn region of paper for each area (forest moss, golden plains, dark mine slate), then their marks
   const regionPts = (x0, x1) => { const pts = []; for (let z = -95; z <= 45; z += 3) pts.push([x1 + Math.sin(z * 0.21) * 2.6 + Math.sin(z * 0.5) * 0.8, z]); for (let z = 45; z >= -95; z -= 3) pts.push([x0 + Math.sin(z * 0.17 + 1) * 2.6, z]); return pts; };
   torn(regionPts(REGION.forest[0], REGION.forest[1]), P2.rgba('#7a9064', 0.6));
-  torn(regionPts(REGION.plains[0], REGION.plains[1]), P2.rgba('#dccf96', 0.75));
-  torn(regionPts(-205, REGION.mine[1]), '#5c5668');
+  if (DORMANT_WEST) torn(regionPts(REGION.plains[0], REGION.plains[1]), P2.rgba('#dccf96', 0.75));
+  if (DORMANT_WEST) torn(regionPts(-205, REGION.mine[1]), '#5c5668');
   for (let k = 0; k < 1500; k++) { const x = REGION.forest[0] + rnd() * 47, z = -95 + rnd() * 140; g.fillStyle = P2.rgba(['#5f7a4a', '#8a6a3a', '#a8783a', '#6a8a52'][Math.floor(rnd() * 4)], 0.55); g.beginPath(); g.ellipse(X(x), Z(z), (0.15 + rnd() * 0.2) * ppu, (0.08 + rnd() * 0.1) * ppu, rnd() * 3, 0, 7); g.fill(); }   // leaf litter
-  for (let k = 0; k < 14; k++) { const x = -126 + rnd() * 18, z = laneZ(-118) - 18 + rnd() * 16, r = (1 + rnd() * 2.2) * ppu; const gr = g.createRadialGradient(X(x), Z(z), 0, X(x), Z(z), r); gr.addColorStop(0, 'rgba(40,24,16,0.75)'); gr.addColorStop(0.6, 'rgba(90,60,30,0.45)'); gr.addColorStop(1, 'rgba(90,60,30,0)'); g.fillStyle = gr; g.beginPath(); g.arc(X(x), Z(z), r, 0, 7); g.fill(); }   // scorch marks of the beetle king's shells
+  if (DORMANT_WEST) for (let k = 0; k < 14; k++) { const x = -126 + rnd() * 18, z = laneZ(-118) - 18 + rnd() * 16, r = (1 + rnd() * 2.2) * ppu; const gr = g.createRadialGradient(X(x), Z(z), 0, X(x), Z(z), r); gr.addColorStop(0, 'rgba(40,24,16,0.75)'); gr.addColorStop(0.6, 'rgba(90,60,30,0.45)'); gr.addColorStop(1, 'rgba(90,60,30,0)'); g.fillStyle = gr; g.beginPath(); g.arc(X(x), Z(z), r, 0, 7); g.fill(); }   // scorch marks of the beetle king's shells
   for (let k = 0; k < 2600; k++) { const x = -205 + rnd() * 63, z = -95 + rnd() * 140; g.fillStyle = P2.rgba(rnd() < 0.5 ? '#46404f' : '#726a7e', 0.6); g.beginPath(); g.ellipse(X(x), Z(z), (0.2 + rnd() * 0.35) * ppu, (0.12 + rnd() * 0.2) * ppu, rnd() * 3, 0, 7); g.fill(); }   // rubble on the mine floor
   for (let k = 0; k < 160; k++) { const x = -190 + rnd() * 46, z = -70 + rnd() * 90; g.fillStyle = P2.rgba('#c8a8f0', 0.75); g.beginPath(); g.moveTo(X(x), Z(z) - 0.25 * ppu); g.lineTo(X(x) + 0.12 * ppu, Z(z)); g.lineTo(X(x), Z(z) + 0.25 * ppu); g.lineTo(X(x) - 0.12 * ppu, Z(z)); g.fill(); }   // crystal glints
   { const rails = westPts.filter(([x]) => x < -146).map(([x, z]) => [x, z + 2.6]); for (const off of [-0.45, 0.45]) { g.strokeStyle = '#2e2a34'; g.lineWidth = 0.14 * ppu; g.beginPath(); rails.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z + off)) : g.moveTo(X(x), Z(z + off)))); g.stroke(); }
     g.fillStyle = '#7a5a3a'; for (let i = 0; i < rails.length; i += 2) { const [x, z] = rails[i]; g.fillRect(X(x) - 0.12 * ppu, Z(z) - 0.7 * ppu, 0.24 * ppu, 1.4 * ppu); } }
-  { const cx = -160, cz = laneZ(-160) - 8; g.strokeStyle = 'rgba(220,210,255,0.55)'; g.lineWidth = 0.06 * ppu; for (let a = 0; a < 12; a++) { g.beginPath(); g.moveTo(X(cx), Z(cz)); g.lineTo(X(cx + Math.cos(a / 12 * 6.283) * 9), Z(cz + Math.sin(a / 12 * 6.283) * 7)); g.stroke(); } for (let r = 1.5; r < 9; r += 1.4) { g.beginPath(); for (let a = 0; a <= 12; a++) { const t = a / 12 * 6.283; (a ? g.lineTo : g.moveTo).call(g, X(cx + Math.cos(t) * r), Z(cz + Math.sin(t) * r * 0.78)); } g.stroke(); } }   // the spider's web on the floor
+  if (DORMANT_WEST) { const cx = -160, cz = laneZ(-160) - 8; g.strokeStyle = 'rgba(220,210,255,0.55)'; g.lineWidth = 0.06 * ppu; for (let a = 0; a < 12; a++) { g.beginPath(); g.moveTo(X(cx), Z(cz)); g.lineTo(X(cx + Math.cos(a / 12 * 6.283) * 9), Z(cz + Math.sin(a / 12 * 6.283) * 7)); g.stroke(); } for (let r = 1.5; r < 9; r += 1.4) { g.beginPath(); for (let a = 0; a <= 12; a++) { const t = a / 12 * 6.283; (a ? g.lineTo : g.moveTo).call(g, X(cx + Math.cos(t) * r), Z(cz + Math.sin(t) * r * 0.78)); } g.stroke(); } }   // the spider's web on the floor
   // the dirt road west, past the town's cobbles
   torn(bandOf(westPts.filter(([x]) => x < -44), 1.7), '#b8a07a'); torn(bandOf(westPts.filter(([x]) => x < -44), 1.35), '#d2bc90');
   // the lane and the road: torn pale strips with a darker worn fringe and printed cobbles
@@ -174,7 +204,7 @@ H.printGround(({ g, ppu, X, Z, rnd, washes, torn, band, bandOf, drifts }) => {
       g.fillStyle = rug; g.fillRect(X(R.x - 1.6), Z(R.z - 2), 3.2 * ppu, (R.d / 2 + 2) * ppu);   // the runner
       g.fillStyle = rugEdge; g.fillRect(X(R.x - 1.35), Z(R.z - 2), 0.12 * ppu, (R.d / 2 + 2) * ppu); g.fillRect(X(R.x + 1.23), Z(R.z - 2), 0.12 * ppu, (R.d / 2 + 2) * ppu);
       g.fillStyle = '#6e5a3a'; g.fillRect(X(R.x - 2), Z(R.z + R.d / 2 - 1.4), 4 * ppu, 1.4 * ppu);      // the door mat
-      g.fillStyle = '#f3e6c8'; g.font = `bold ${0.8 * ppu}px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('出口', X(R.x), Z(R.z + R.d / 2 - 0.7));
+      g.fillStyle = '#f3e6c8'; g.font = `bold ${0.8 * ppu}px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t('出口'), X(R.x), Z(R.z + R.d / 2 - 0.7));
     };
     floor(ROOM, '#b98552', '#a56f42', '#8a3a3a', C.gold);
     floor(INN, '#c8a070', '#b48a5c', '#7a8fb8', '#f3e6c8');   // the inn: paler boards and a soft blue runner
@@ -410,7 +440,7 @@ const guildSign = () => [[[-0.14, 0], [0.14, 0], [0.14, 2.1], [1.7, 2.1], [1.7, 
   woodPaint('#7a5236', { planks: 1, vertical: true })(P);
   P.layer((g) => g.fillRect(-1.55, 2.25, 3.1, 1.6), '#3f5a6a', { rim: 0.5 });
   P.layer((g) => { g.save(); g.translate(-0.95, 3.05); for (const s of [1, -1]) { g.save(); g.rotate(s * 0.75); g.fillRect(-0.05, -0.5, 0.1, 1.0); g.fillRect(-0.18, -0.28, 0.36, 0.07); g.restore(); } g.restore(); }, C.gold, { depth: 0.5 });
-  P.draw((g) => { g.save(); g.translate(0.35, 2.85); g.scale(0.01, -0.01); g.fillStyle = '#f6e7b8'; g.font = 'bold 46px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('冒險者', 0, -18); g.fillText('公　會', 0, 36); g.restore(); });
+  P.draw((g) => { g.save(); g.translate(0.35, 2.85); g.scale(0.01, -0.01); g.fillStyle = '#f6e7b8'; g.font = 'bold 46px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t('冒險者'), 0, -18, 190); g.fillText(t('公　會'), 0, 36); g.restore(); });
   P.innerShade('#1e1410', { alpha: 0.3, blurPx: 6 });
 }];
 
@@ -420,7 +450,7 @@ const innSign = () => [[[-0.14, 0], [0.14, 0], [0.14, 2.1], [1.6, 2.1], [1.6, 3.
   P.layer((g) => g.fillRect(-1.45, 2.25, 2.9, 1.4), '#7a8fb8', { rim: 0.5 });
   P.layer((g) => { g.beginPath(); g.ellipse(-0.85, 2.85, 0.42, 0.26, 0, 0, 7); g.fill(); }, '#f6efe2', { depth: 0.4 });
   P.layer((g) => { g.beginPath(); g.arc(-1.1, 3.35, 0.16, 0, 7); g.fill(); }, C.gold, { depth: 0.3 });
-  P.draw((g) => { g.save(); g.translate(0.35, 2.95); g.scale(0.01, -0.01); g.fillStyle = '#fff6e0'; g.font = 'bold 44px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('旅館', 0, -16); g.font = 'bold 30px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText('綿羊亭', 0, 30); g.restore(); });
+  P.draw((g) => { g.save(); g.translate(0.35, 2.95); g.scale(0.01, -0.01); g.fillStyle = '#fff6e0'; g.font = 'bold 44px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t('旅館'), 0, -16); g.font = 'bold 30px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText(t('綿羊亭'), 0, 30); g.restore(); });
   P.innerShade('#1e1410', { alpha: 0.3, blurPx: 6 });
 }];
 
@@ -432,7 +462,7 @@ const BOSS_KEYS = ['bear_calm', 'bear_calm_back', 'bear_rage', 'bear_rage_back',
 const [receptionistImg, rosannaImg, spiritImg, spiritBackImg, SHOPIMG, BIMG] = await Promise.all([
   loadImg('./assets/receptionist.png'), loadImg('./assets/rosanna.png'), loadImg('./assets/spirit_front.png'), loadImg('./assets/spirit_back.png'),
   Promise.all(Object.entries(SHOP_INFO).map(async ([k, I]) => [k, await loadImg(`./assets/${I.img}.png`)])).then(Object.fromEntries),
-  Promise.all(BOSS_KEYS.map(async (k) => [k, await loadImg(`./assets/${k}.png`)])).then(Object.fromEntries),
+  Promise.all(BOSS_KEYS.filter(k => DORMANT_WEST || k.startsWith('bear_')).map(async (k) => [k, await loadImg(`./assets/${k}.png`)])).then(Object.fromEntries),
 ]);
 window.__boot?.stage('build');
 const BOSSES = [];
@@ -483,7 +513,17 @@ const tableTop = (P) => { const { box, r } = P; P.gradient('#b07a48', '#8a5a34')
 const dustPaint = (P) => { P.gradient('#b8ada0', '#8f857a'); P.felt(0.6); P.marks('dot', { color: '#6a6058', alpha: 0.6, size: 0.06, density: 1.2 }); P.marks('dab', { color: '#d8d0c4', alpha: 0.5, size: 0.1, density: 0.5 }); P.innerShade('#3a3028', { alpha: 0.3, blurPx: 6 }); };
 
 // the ledger desk card: an open account book and the purple magic calculator, standing on the table top
-const WORLD_REF = { desk: null };
+const WORLD_REF = { desk: null, dummy: null };
+// 訓練木樁：木柱上綁一個草編靶（主線魔法教學用）
+const dummyCard = () => [P2.fromDrawing((g) => { D.rect(g, -0.16, 0, 0.32, 2.1, 0.04); g.beginPath(); g.arc(0, 2.75, 0.95, 0, 7); g.fill(); D.rect(g, -1.05, 1.55, 2.1, 0.26, 0.06); }, { w: 2.4, h: 3.8, name: 'dummy' }), (P) => {
+  woodPaint('#7a5236', { planks: 1, vertical: true })(P);
+  P.layer((g) => g.fillRect(-1.05, 1.55, 2.1, 0.26), '#8a5a34', { rim: 0.4 });
+  P.layer((g) => { g.beginPath(); g.arc(0, 2.75, 0.95, 0, 7); g.fill(); }, '#d9b56a', { rim: 0.5 });
+  P.layer((g) => { g.beginPath(); g.arc(0, 2.75, 0.62, 0, 7); g.fill(); }, '#f3e7c4', { depth: 0.4 });
+  P.layer((g) => { g.beginPath(); g.arc(0, 2.75, 0.3, 0, 7); g.fill(); }, '#b4523c', { depth: 0.4 });
+  P.draw((g) => { g.strokeStyle = 'rgba(90,60,20,.45)'; g.lineWidth = 0.035; for (let k = 0; k < 10; k++) { const a = k * 0.63; g.beginPath(); g.moveTo(Math.cos(a) * 0.66, 2.75 + Math.sin(a) * 0.66); g.lineTo(Math.cos(a) * 0.92, 2.75 + Math.sin(a) * 0.92); g.stroke(); } });
+  P.innerShade('#2a1a10', { alpha: 0.28, blurPx: 6 });
+}];
 const deskCard = () => [P2.fromDrawing((g) => { D.rect(g, -1.3, 0, 1.6, 1.15, 0.05); D.rect(g, 0.35, 0, 0.95, 1.4, 0.12); }, { w: 2.8, h: 1.5, name: 'desk' }), (P) => {
   P.fill('#fffdf4'); P.felt(0.2);
   P.layer((g) => { g.fillRect(-1.3, 0, 1.6, 1.15); }, '#f6efdc', { depth: 0.4 });
@@ -501,15 +541,15 @@ function buildRoom() {
   popup(P2.shape.rect(ROOM.d - 1.2, 5.4), sideWallPaint, { ...o, x: X0 - ROOM.w / 2 + 0.35, z: Z0 + 0.2, yaw: Math.PI / 2 });
   popup(P2.shape.rect(ROOM.d - 1.2, 5.4), sideWallPaint, { ...o, x: X0 + ROOM.w / 2 - 0.35, z: Z0 + 0.2, yaw: -Math.PI / 2 });
   // the counter, and Erin the receptionist behind it
-  const cx = X0 - 2.5, cz = Z0 - 2.6;
+  const cx = X0 - 2.5, cz = Z0 - 1.8;
   const counter = prismFold([[-4.2, 0], [4.2, 0], [4.2, -1.5], [-4.2, -1.5]], { h: 1.9, roof: 'flat', paper: H.paper, seed: 701, print: { pxPerUnit: 48, effects: 1 }, paints: { wall: counterPaint, roof: counterTop } });
   popup(null, null, { node: counter, height: 1.9, x: cx, z: cz, level: true });
   walk.block((x, z) => Math.abs(x - cx) < 4.7 && z < cz + 0.5 && z > cz - 2.2);
-  const rc = imageCard(receptionistImg, { height: 5.6, paper: H.paper, back: 'kraft', rim: 0.04, thickness: 0.06, contact: 0.15 });
-  const recep = popup(null, null, { node: rc, height: 5.6, x: cx - 0.6, z: cz - 2.9, level: true });
-  H.onStep((t) => { rc.rotation.z = Math.sin(t * 1.3) * 0.012; });   // she breathes, barely
+  const rc = characters.create('receptionist', receptionistImg, { height: 5.6, paper: H.paper, back: 'kraft', rim: 0.04, thickness: 0.06, contact: 0.15 });
+  const recep = popup(null, null, { node: rc, height: 5.6, x: cx - 0.6, z: cz - 3.2, level: true });
   INTER.push({ kind: 'npc', id: 'erin', x: cx - 0.6, z: cz + 1.4, y: 6.6, r: 2.8, label: '和櫃台的艾琳 說話' });
-  void recep;
+  characters.bind(recep, rc, 'moving');
+  staffStation('erin', recep, rc, 5.6, ROOM, [[X0+7.6,back+4.5],[X0+6.5,Z0+5.8],[X0-8.5,Z0-.6]]);
   // the quest board on the right
   const [bpts, bpaint] = K.board();
   const bx = X0 + 7.6, bz = back + 1.2;
@@ -524,7 +564,7 @@ function buildRoom() {
       MANUAL.add(desk); desk.group.visible = false; WORLD_REF.desk = desk;
       INTER.push({ kind: 'desk', x: tx, z: tz + 2.3, y: 3.6, r: 2.6, label: '核對帳簿（帳簿與魔導計算機）' });
     }
-    for (const a of [0.3, 2.2, 4.1]) { const sx = tx + Math.cos(a) * 2.0, sz = tz + Math.sin(a) * 1.7; const st = prismFold(P2.shape.ngon(6, 0.42), { h: 0.75, roof: 'flat', center: true, paper: H.paper, seed: 731 + Math.round(a * 10 + tx), print: { pxPerUnit: 40, effects: 1 }, paints: { wall: woodPaint('#8a5a34', { planks: 1 }), roof: woodPaint('#a8703f', { planks: 2 }) } }); popup(null, null, { node: st, height: 0.75, x: sx, z: sz, level: true }); }
+    for (const a of [0.3, 2.2, 4.1]) { const sx = tx + Math.cos(a) * 2.0, sz = tz + Math.sin(a) * 1.7; const st = prismFold(P2.shape.ngon(6, 0.42), { h: 0.75, roof: 'flat', center: true, paper: H.paper, seed: 731 + Math.round(a * 10 + tx), print: { pxPerUnit: 40, effects: 1 }, paints: { wall: woodPaint('#8a5a34', { planks: 1 }), roof: woodPaint('#a8703f', { planks: 2 }) } }); popup(null, null, { node: st, height: 0.75, x: sx, z: sz, level: true }); walk.solid(sx,sz,.44); }
   }
   // inside, every card faces the room's own camera (yaw near 0), not the town overview's
   popup(...K.barrel(), { x: X0 - 11.2, z: back + 1.4, scale: 1.1, yaw: 0.15 }); popup(...K.barrel(), { x: X0 - 9.8, z: back + 1.8, scale: 0.95, yaw: -0.1 }); popup(...K.crate(), { x: X0 - 11.3, z: back + 3.0, scale: 1.0, yaw: 0.2 });
@@ -539,6 +579,10 @@ function buildRoom() {
     const i = GATHER.dust.length; GATHER.dust.push(h);
     INTER.push({ kind: 'dust', i, x: X0 + dx, z: Z0 + dz, y: 1.4, r: 1.9, label: '打掃 灰塵堆' });
   }
+  // 主線「魔法的第一課」的訓練木樁：公會大廳左前方的空地（室內也能施法），只在教學進行時立起來
+  { const tx = X0 - 5.5, tz = Z0 + 3.8;
+    const dummy = popup(...dummyCard(), { x: tx, z: tz, yaw: 0, level: true }); MANUAL.add(dummy); dummy.group.visible = false;
+    WORLD_REF.dummy = { h: dummy, x: tx, z: tz, room: 'guild' }; }
   INTER.push({ kind: 'door', to: 'town', x: X0, z: Z0 + ROOM.d / 2 - 1.2, y: 1.8, r: 2.4, label: '離開 公會' });
   H.spots.room = [X0, Z0 + 4];
 }
@@ -561,7 +605,7 @@ const innWallPaint = (P) => {
   // the breakfast menu: a little chalkboard hung over the dining corner
   P.layer((g) => g.fillRect(3.9, 2.9, 2.9, 2.3), '#8a5a34', { rim: 0.4 });
   P.layer((g) => g.fillRect(4.05, 3.05, 2.6, 2.0), '#3e4a3a', { depth: 0.4 });
-  P.draw((g) => { g.save(); g.translate(5.35, 4.05); g.scale(0.01, -0.01); g.fillStyle = '#f6efdc'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 30px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText('本日早餐', 0, -52); g.font = '22px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText('烤吐司・荷包蛋', 0, 0); g.fillText('熱牛奶', 0, 38); g.restore(); });
+  P.draw((g) => { g.save(); g.translate(5.35, 4.05); g.scale(0.01, -0.01); g.fillStyle = '#f6efdc'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 30px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText(t('本日早餐'), 0, -52); g.font = '22px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText(t('烤吐司・荷包蛋'), 0, 0); g.fillText(t('熱牛奶'), 0, 38); g.restore(); });
   // a framed painting of a sheep on a hill
   P.layer((g) => g.fillRect(-2.4, 3.3, 2.8, 2.2), '#6a4a3a', { rim: 0.4 });
   P.layer((g) => g.fillRect(-2.2, 3.5, 2.4, 1.8), '#bcd8e8', { depth: 0.3 });
@@ -585,13 +629,14 @@ function buildInn() {
   const counter = prismFold([[-3.4, 0], [3.4, 0], [3.4, -1.4], [-3.4, -1.4]], { h: 1.6, roof: 'flat', paper: H.paper, seed: 901, print: { pxPerUnit: 48, effects: 1 }, paints: { wall: counterPaint, roof: counterTop } });
   popup(null, null, { node: counter, height: 1.6, x: cx, z: cz, level: true });
   walk.block((x, z) => Math.abs(x - cx) < 3.9 && z < cz + 0.5 && z > cz - 2.1);
-  const rc = imageCard(rosannaImg, { height: 4.1, paper: H.paper, back: 'kraft', rim: 0.04, thickness: 0.06, contact: 0.15 });
+  const rc = characters.create('rosanna', rosannaImg, { height: 4.1, paper: H.paper, back: 'kraft', rim: 0.04, thickness: 0.06, contact: 0.15 });
   const rh = new H.THREE.Group(); rh.add(rc);
-  popup(null, null, { node: rh, height: 4.1, x: cx - 0.4, z: cz - 2.6, level: true });
-  H.onStep((t) => { rc.rotation.z = Math.sin(t * 1.1) * 0.015; rc.position.y = Math.abs(Math.sin(t * 0.55)) * 0.03; });   // she fidgets a little
+  const innkeeper = popup(null, null, { node: rh, height: 4.1, x: cx - 0.4, z: cz - 3.1, level: true });
+  characters.bind(innkeeper, rc, 'moving');
   INTER.push({ kind: 'npc', id: 'rosanna', x: cx - 0.4, z: cz + 1.4, y: 5.2, r: 2.8, label: '和櫃台的露珊娜 說話' });
+  staffStation('rosanna', innkeeper, rc, 4.1, INN, [[X0-11.6,back+3.2],[X0+7,Z0-3.8],[X0+1.5,Z0+3.6]]);
   // the lost-and-found box at the counter's end, and the guest book on a writing desk
-  card(P2.shape.rect(1.6, 1.3), (P) => { woodPaint('#8a5a34', { planks: 3 })(P); P.layer((g) => g.fillRect(-0.7, 0.45, 1.4, 0.45), '#f3e6c8', { depth: 0.4 }); P.draw((g) => { g.save(); g.translate(0, 0.67); g.scale(0.01, -0.01); g.fillStyle = '#3a2412'; g.font = 'bold 26px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('失物招領', 0, 0); g.restore(); }); }, { x: cx + 4.4, z: cz - 0.3 });
+  card(P2.shape.rect(1.6, 1.3), (P) => { woodPaint('#8a5a34', { planks: 3 })(P); P.layer((g) => g.fillRect(-0.7, 0.45, 1.4, 0.45), '#f3e6c8', { depth: 0.4 }); P.draw((g) => { g.save(); g.translate(0, 0.67); g.scale(0.01, -0.01); g.fillStyle = '#3a2412'; g.font = 'bold 26px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t('失物招領'), 0, 0); g.restore(); }); }, { x: cx + 4.4, z: cz - 0.3 });
   walk.solid(cx + 4.4, cz - 0.3, 0.9);
   INTER.push({ kind: 'lostbox', x: cx + 4.4, z: cz + 1.4, y: 2.4, r: 1.9, label: '把失物放進失物招領箱' });
   const dx = X0 + 1.5, dz = Z0 + 1.6;
@@ -602,13 +647,13 @@ function buildInn() {
   for (const [i, [tx, tz]] of [[X0 + 6.8, Z0 - 0.6], [X0 + 10.6, Z0 + 3.4]].entries()) {
     const tb = prismFold(P2.shape.ngon(8, 1.3), { h: 1.2, roof: 'flat', center: true, paper: H.paper, seed: 941 + i, print: { pxPerUnit: 40, effects: 1 }, paints: { wall: woodPaint('#7a5236', { planks: 1 }), roof: (P) => { tableTop(P); const { box } = P; P.layer((g) => { g.beginPath(); g.ellipse((box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2, box.w * 0.18, box.h * 0.18, 0, 0, 7); g.fill(); }, '#f6efdc', { depth: 0.4 }); } } });
     popup(null, null, { node: tb, height: 1.2, x: tx, z: tz, level: true }); walk.solid(tx, tz, 1.7);
-    for (const a of [0.4, 2.3, 4.2, 5.6]) { const sx = tx + Math.cos(a) * 2.1, sz = tz + Math.sin(a) * 1.8; const sto = prismFold(P2.shape.ngon(6, 0.42), { h: 0.75, roof: 'flat', center: true, paper: H.paper, seed: 951 + Math.round(a * 10) + i * 7, print: { pxPerUnit: 40, effects: 1 }, paints: { wall: woodPaint('#8a5a34', { planks: 1 }), roof: woodPaint('#a8703f', { planks: 2 }) } }); popup(null, null, { node: sto, height: 0.75, x: sx, z: sz, level: true }); }
+    for (const a of [0.4, 2.3, 4.2, 5.6]) { const sx = tx + Math.cos(a) * 2.1, sz = tz + Math.sin(a) * 1.8; const sto = prismFold(P2.shape.ngon(6, 0.42), { h: 0.75, roof: 'flat', center: true, paper: H.paper, seed: 951 + Math.round(a * 10) + i * 7, print: { pxPerUnit: 40, effects: 1 }, paints: { wall: woodPaint('#8a5a34', { planks: 1 }), roof: woodPaint('#a8703f', { planks: 2 }) } }); popup(null, null, { node: sto, height: 0.75, x: sx, z: sz, level: true }); walk.solid(sx,sz,.44); }
   }
   // the stairs up to the guest rooms (2F)
   card(P2.fromDrawing((g) => { for (let k = 0; k < 6; k++) D.rect(g, -1.6 + k * 0.5, 0, 3.2 - k * 0.5, 0.6 + k * 0.6); D.rect(g, -1.7, 0, 0.18, 4.6); D.rect(g, 1.55, 0, 0.18, 4.6); D.rect(g, -1.7, 4.4, 3.4, 0.2); D.rect(g, -0.9, 4.6, 1.8, 0.9, 0.1); }, { w: 3.8, h: 5.6, name: 'stairs' }), (P) => {
     woodPaint('#8a5a34', { planks: 6 })(P);
     P.layer((g) => g.fillRect(-0.9, 4.6, 1.8, 0.9), '#f3e6c8', { rim: 0.4 });
-    P.draw((g) => { g.save(); g.translate(0, 5.05); g.scale(0.01, -0.01); g.fillStyle = '#3a2412'; g.font = 'bold 38px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('客房 2F', 0, 0); g.restore(); });
+    P.draw((g) => { g.save(); g.translate(0, 5.05); g.scale(0.01, -0.01); g.fillStyle = '#3a2412'; g.font = 'bold 38px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t('客房 2F'), 0, 0); g.restore(); });
   }, { x: X0 + 1.2, z: back + 0.6 });
   INTER.push({ kind: 'stairs', x: X0 + 1.2, z: back + 3.0, y: 5.8, r: 2.2, label: '上樓（客房 2F）' });
   // the kitchen corner: a stove, a bread basket and the breakfast table (trays appear as she serves)
@@ -618,6 +663,7 @@ function buildInn() {
     P.layer((g) => g.fillRect(-0.9, 1.8, 1.0, 0.5), '#9a9aa4', { depth: 0.5 });
     P.innerShade('#10080c', { alpha: 0.4, blurPx: 6 });
   }, { x: X0 - 11.6, z: back + 1.0 });
+  walk.solid(X0-11.6,back+1.0,1.25);
   INTER.push({ kind: 'stove', x: X0 - 11.6, z: back + 3.2, y: 4.6, r: 2.0, label: '準備早餐（烤吐司、煎蛋）' });
   card(P2.fromDrawing((g) => { D.poly(g, [[-0.9, 0], [0.9, 0], [1.1, 0.7], [-1.1, 0.7]]); D.ell(g, -0.4, 0.85, 0.45, 0.3); D.ell(g, 0.35, 0.9, 0.5, 0.32); }, { w: 2.4, h: 1.4, name: 'bread basket' }), (P) => {
     P.fill('#b58a4a'); P.marks('hatch', { color: '#8a6230', alpha: 0.6, size: 0.06, angle: 0.6 }); P.marks('hatch', { color: '#8a6230', alpha: 0.6, size: 0.06, angle: -0.6 });
@@ -699,13 +745,13 @@ const doorCard = (tier) => [P2.fromDrawing((g) => { D.rect(g, -1.15, 0, 2.3, 3.4
   woodPaint(TIER_INFO[tier][2], { planks: 3, vertical: true })(P);
   P.layer((g) => { g.beginPath(); g.arc(0.75, 1.7, 0.14, 0, 7); g.fill(); }, C.gold, { depth: 0.5 });
   P.layer((g) => g.fillRect(-0.85, 2.7, 1.7, 0.95), '#f3e6c8', { rim: 0.4 });
-  P.draw((g) => { g.save(); g.translate(0, 3.17); g.scale(0.01, -0.01); g.fillStyle = '#3a2412'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 34px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText(TIER_INFO[tier][0], 0, -14); g.font = 'bold 15px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText(TIER_INFO[tier][1], 0, 24); g.restore(); });
+  P.draw((g) => { g.save(); g.translate(0, 3.17); g.scale(0.01, -0.01); g.fillStyle = '#3a2412'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 34px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText(t(TIER_INFO[tier][0]), 0, -14); g.font = 'bold 15px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText(t(TIER_INFO[tier][1]), 0, 24); g.restore(); });
   P.innerShade('#1e1010', { alpha: 0.3, blurPx: 6 });
 }];
 const stairsArt = (label) => [P2.fromDrawing((g) => { for (let k = 0; k < 6; k++) D.rect(g, -1.6 + k * 0.5, 0, 3.2 - k * 0.5, 0.6 + k * 0.6); D.rect(g, -1.7, 0, 0.18, 4.6); D.rect(g, 1.55, 0, 0.18, 4.6); D.rect(g, -1.7, 4.4, 3.4, 0.2); D.rect(g, -0.9, 4.6, 1.8, 0.9, 0.1); }, { w: 3.8, h: 5.6, name: 'stairs' + label }), (P) => {
   woodPaint('#8a5a34', { planks: 6 })(P);
   P.layer((g) => g.fillRect(-0.9, 4.6, 1.8, 0.9), '#f3e6c8', { rim: 0.4 });
-  P.draw((g) => { g.save(); g.translate(0, 5.05); g.scale(0.01, -0.01); g.fillStyle = '#3a2412'; g.font = 'bold 34px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, 0, 0); g.restore(); });
+  P.draw((g) => { g.save(); g.translate(0, 5.05); g.scale(0.01, -0.01); g.fillStyle = '#3a2412'; g.font = 'bold 34px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t(label), 0, 0); g.restore(); });
 }];
 INN_PARTS.beds = {};
 function buildInn2() {
@@ -749,6 +795,10 @@ function buildInn2() {
       popup(...K.crate(), { x: X0 + 3.6, z: back + 1.6, scale: 0.85, yaw: 0.1 });
       popup(...K.lantern(), { x: X0 + 1.4, z: back + 0.8, scale: 0.9, level: true, yaw: 0 }); H.lamp(X0 + 1.4, 3.0, back + 1.2, 0.7, 7);
       walk.solid(X0 + 3.6, back + 1.6, 1.0);
+      // 閣樓小單人房裡可以看看的東西（主線第一次入住時「檢查房間」，之後住宿也能看）
+      INTER.push({ kind: 'roomlook', id: 'window', x: X0 + 2.4, z: back + 2.9, y: 5.4, r: 1.6, label: '看看 圓窗外' });
+      INTER.push({ kind: 'roomlook', id: 'crate', x: X0 + 5.0, z: back + 2.6, y: 2.6, r: 1.5, label: '打開 木箱' });
+      INTER.push({ kind: 'roomlook', id: 'lantern', x: X0 + 0.4, z: back + 2.4, y: 3.6, r: 1.4, label: '調整 油燈' });
     } else if (tier === 'std') {
       const dx = X0 + 3.6, dz = back + 1.6;
       const desk = prismFold([[-1.3, 0], [1.3, 0], [1.3, -1.0], [-1.3, -1.0]], { h: 1.15, roof: 'flat', paper: H.paper, seed: 971, print: { pxPerUnit: 40, effects: 1 }, paints: { wall: woodPaint('#7a5236', { planks: 1 }), roof: (P) => { woodPaint('#a8703f', { planks: 2 })(P); const { box } = P; P.layer((g) => g.fillRect(box.x0 + box.w * 0.2, box.y0 + box.h * 0.25, box.w * 0.35, box.h * 0.5), '#f6efdc', { depth: 0.4 }); } } });
@@ -803,7 +853,7 @@ const shopSign = (key) => { const I = SHOP_INFO[key]; return [[[-0.14, 0], [0.14
   P.layer((g) => g.fillRect(-1.45, 2.25, 2.9, 1.4), I.col, { rim: 0.5 });
   P.layer(tradeIcon(key), key === 'stone' ? '#bfe4ff' : '#f3d88a', { depth: 0.4 });
   if (key === 'stone') P.glow(tradeIcon(key));
-  P.draw((g) => { g.save(); g.translate(0.4, 2.95); g.scale(0.01, -0.01); g.fillStyle = '#fff6e0'; g.font = 'bold 44px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(I.sign[0], 0, -16); g.font = 'bold 28px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText(I.sign[1], 0, 30); g.restore(); });
+  P.draw((g) => { g.save(); g.translate(0.4, 2.95); g.scale(0.01, -0.01); g.fillStyle = '#fff6e0'; g.font = 'bold 44px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t(I.sign[0]), 0, -16, 190); g.font = 'bold 28px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText(t(I.sign[1]), 0, 30, 190); g.restore(); });
   P.innerShade('#1e1410', { alpha: 0.3, blurPx: 6 });
 }]; };
 // each shop's back wall: its own wallpaper, a window, the name plaque over the counter and its goods
@@ -822,7 +872,7 @@ const shopWall = (key) => (P) => {
   // the name plaque on the far left, beside the shopkeeper (low enough to stay in the room camera's frame)
   P.layer((g) => { g.beginPath(); g.roundRect ? g.roundRect(-7.4, 3.9, 2.8, 1.2, 0.2) : g.rect(-7.4, 3.9, 2.8, 1.2); g.fill(); }, I.col, { rim: 0.5 });
   P.layer((g) => { g.fillRect(-7.25, 4.02, 2.5, 0.06); g.fillRect(-7.25, 4.92, 2.5, 0.06); }, C.gold, { depth: 0.3 });
-  P.draw((g) => { g.save(); g.translate(-6.0, 4.5); g.scale(0.01, -0.01); g.fillStyle = '#fff6e0'; g.font = 'bold 56px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(I.name, 0, 0); g.restore(); });
+  P.draw((g) => { g.save(); g.translate(-6.0, 4.5); g.scale(0.01, -0.01); g.fillStyle = '#fff6e0'; g.font = 'bold 56px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t(I.name), 0, 0); g.restore(); });
   if (key === 'weapon') {           // a rack of swords and two round shields
     P.layer((g) => g.fillRect(0.4, 5.35, 3.6, 0.18), '#5e3c28', { depth: 0.5 });
     P.layer((g) => { for (let i = 0; i < 5; i++) { const x = 0.9 + i * 0.65; g.beginPath(); g.moveTo(x - 0.11, 5.25); g.lineTo(x + 0.11, 5.25); g.lineTo(x + 0.11, 3.1); g.lineTo(x, 2.8); g.lineTo(x - 0.11, 3.1); g.closePath(); g.fill(); } }, '#cfd6dc', { rim: 0.5 });
@@ -987,23 +1037,29 @@ function buildShops(homes) {
     popup(P2.shape.rect(Rm.d - 1.2, 5.2), sideWallPaint, { ...o, x: X0 - Rm.w / 2 + 0.35, z: Z0 + 0.2, yaw: Math.PI / 2 });
     popup(P2.shape.rect(Rm.d - 1.2, 5.2), sideWallPaint, { ...o, x: X0 + Rm.w / 2 - 0.35, z: Z0 + 0.2, yaw: -Math.PI / 2 });
     // the counter, and the shopkeeper behind it (she / he breathes, barely)
-    const cx = X0 - 3.5, cz = Z0 - 2.2;
+    const cx = X0 - 6.1, cz = Z0 - 3;
     const counter = prismFold([[-3.0, 0], [3.0, 0], [3.0, -1.4], [-3.0, -1.4]], { h: 1.6, roof: 'flat', paper: H.paper, seed: 1101 + Math.round(X0), print: { pxPerUnit: 48, effects: 1 }, paints: { wall: shopCounter(I.col), roof: counterTop } });
     popup(null, null, { node: counter, height: 1.6, x: cx, z: cz, level: true });
     walk.block((x, z) => Math.abs(x - cx) < 3.5 && z < cz + 0.5 && z > cz - 2.1);
-    const nc = imageCard(SHOPIMG[key], { height: I.h, paper: H.paper, back: 'kraft', rim: 0.04, thickness: 0.06, contact: 0.15 });
+    const nc = characters.create(I.img, SHOPIMG[key], { height: I.h, paper: H.paper, back: 'kraft', rim: 0.04, thickness: 0.06, contact: 0.15 });
     const ng = new H.THREE.Group(); ng.add(nc);
-    popup(null, null, { node: ng, height: I.h, x: cx - 0.3, z: cz - 2.4, level: true });
-    const ph = X0 * 0.37; H.onStep((t) => { nc.rotation.z = Math.sin(t * 1.2 + ph) * 0.012; });
+    const shopkeeper = popup(null, null, { node: ng, height: I.h, x: cx - 0.3, z: cz - 3, level: true });
+    characters.bind(shopkeeper, nc, 'moving');
     INTER.push({ kind: 'npc', id: 'shop_' + key, shop: key, x: cx - 0.3, z: cz + 1.4, y: I.h + 1.1, r: 2.8, label: `和${I.name}的店員說話` });
     // the goods and the work corner
+    const rounds = [];
     for (const [pts, paint, px, pz, solid, lamp] of SHOP_PROPS[key]) {
-      card(pts, paint, { x: X0 + px, z: Z0 + pz });
-      if (solid) walk.solid(X0 + px, Z0 + pz + 0.3, solid);
-      if (lamp) H.lamp(X0 + px, 1.2, Z0 + pz + 1.0, 1.0, 8);
+      const x = X0 + px * 1.52, z = Z0 + pz * 1.19;
+      card(pts, paint, { x, z });
+      if (solid) {
+        walk.solid(x, z + .3, solid);
+        rounds.push([x, z + solid + 1.2]);
+      }
+      if (lamp) H.lamp(x, 1.2, z + 1, 1.0, 8);
     }
     const [wx, wz, y, label] = SHOP_WORK[key];
-    INTER.push({ kind: 'craft', shop: key, x: X0 + wx, z: Z0 + wz, y, r: 2.2, label });
+    INTER.push({ kind: 'craft', shop: key, x: X0 + wx * 1.52, z: Z0 + wz * 1.19, y, r: 2.2, label });
+    staffStation(key, shopkeeper, nc, I.h, Rm, rounds);
     popup(...K.lantern(), { x: X0 + 0.6, z: back + 0.8, scale: 1.0, level: true, yaw: 0 }); H.lamp(X0 + 0.6, 3.4, back + 1.2, 0.8, 9);
     bushStack(X0 + Rm.w / 2 - 1.4, Z0 + Rm.d / 2 - 1.8, { scale: 0.45 });
     INTER.push({ kind: 'door', to: 'town-shop-' + key, shop: key, x: X0, z: Z0 + Rm.d / 2 - 1.2, y: 1.8, r: 2.4, label: '離開 ' + I.name });
@@ -1015,12 +1071,13 @@ function buildShops(homes) {
 const westSign = (title, warn, col) => [[[-0.14, 0], [0.14, 0], [0.14, 2.2], [2.0, 2.2], [2.5, 2.95], [2.0, 3.7], [-1.7, 3.7], [-1.7, 2.2], [-0.14, 2.2]], (P) => {
   woodPaint('#7a5236', { planks: 1, vertical: true })(P);
   P.layer((g) => { g.beginPath(); g.moveTo(-1.55, 2.35); g.lineTo(1.95, 2.35); g.lineTo(2.35, 2.95); g.lineTo(1.95, 3.55); g.lineTo(-1.55, 3.55); g.closePath(); g.fill(); }, col, { rim: 0.5 });
-  P.draw((g) => { g.save(); g.translate(0.3, 2.95); g.scale(0.01, -0.01); g.fillStyle = '#fff6e0'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 40px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText(title, 0, -14); g.font = 'bold 22px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillStyle = '#ffd27a'; g.fillText(warn, 0, 30); g.restore(); });
+  P.draw((g) => { g.save(); g.translate(0.3, 2.95); g.scale(0.01, -0.01); g.fillStyle = '#fff6e0'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 40px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillText(t(title), 0, -14, 190); g.font = 'bold 22px "Huninn", "jf-openhuninn", "Microsoft JhengHei", "PingFang TC", sans-serif'; g.fillStyle = '#ffd27a'; g.fillText(t(warn), 0, 30, 190); g.restore(); });
 }];
-const bossCard = (img, height, back, rim = 0.04) => imageCard(img, { height, paper: H.paper, back, rim, thickness: 0.07, contact: 0.18 });
+const bossCard = (key, height, back, rim = 0.04) => characters.create(key, BIMG[key], { height, paper: H.paper, back, rim, thickness: 0.07, contact: 0.18 });
 function babyAt(x, z) {
-  const card = bossCard(BIMG.baby, 1.35, BIMG.baby_back, 0.03);
+  const card = bossCard('baby', 1.35, BIMG.baby_back, 0.03);
   const h = popup(null, null, { node: card, height: 1.35, x, z, yaw: 0, level: true });
+  characters.bind(h, card, 'moving');
   LIFE.creatures.push([h, 'graze', 'baby']); return h;
 }
 function buildWest() {
@@ -1028,41 +1085,46 @@ function buildWest() {
   const atRoad = (x, off) => [x, laneZ(x) + off];
   // a signpost at the edge of each area
   for (const [x, t, w, c] of [[-50, '迷夢森林', '⚠ 深處有迷夢熊沉睡', '#5f7a4a'], [-97, '甲蟲平原', '⚠ 霸甲蟲王的炮擊', '#b4523c'], [-142, '紫晶礦坑', '⚠ 紫霆蛛后・電網', '#6a4a8a']]) {
+    if (!DORMANT_WEST && x < TOWN.x0) continue;
     const [sx, sz] = atRoad(x, 3.4); popup(...westSign(t, w, c), { x: sx, z: sz, yaw: 0 }); walk.solid(sx, sz, 0.4); mark(sx, sz, 1.6);
   }
   // 迷夢森林: the dream bear sleeps in a mossy clearing, a fallen log beside it
   { const [bx, bz] = atRoad(-74, -13);
-    const holder = new H.THREE.Group(), calm = bossCard(BIMG.bear_calm, 3.2, BIMG.bear_calm_back), rage = bossCard(BIMG.bear_rage, 6.8, BIMG.bear_rage_back);
+    const holder = new H.THREE.Group(), calm = bossCard('bear_calm', 3.2, BIMG.bear_calm_back), rage = bossCard('bear_rage', 6.8, BIMG.bear_rage_back);
     holder.add(calm, rage); rage.visible = false;
     const h = popup(null, null, { node: holder, height: 6.8, x: bx, z: bz, yaw: 0, level: true });
+    characters.bind(h, calm, 'moving');
+    characters.bind(h, rage, 'moving');
     BOSSES.push({ kind: 'bear', h, parts: { calm, rage }, home: [bx, bz] }); mark(bx, bz, 7);
     popup(P2.fromDrawing((g) => { D.rect(g, -2.4, 0, 4.8, 1.1, 0.4); D.ell(g, 2.4, 0.55, 0.5, 0.55); }, { w: 6, h: 1.3, name: 'log' }), (P) => { woodPaint('#6e4428', { planks: 2 })(P); P.layer((g) => { g.beginPath(); g.ellipse(2.4, 0.55, 0.4, 0.45, 0, 0, 7); g.fill(); }, '#c8a070', { depth: 0.4 }); P.marks('dab', { color: '#7f9a5a', alpha: 0.7, size: 0.1, density: 0.6 }); }, { x: bx - 5, z: bz - 2, yaw: 0.3 });
     for (const [dx, dz] of [[4, 2], [-3, 3.5], [5.5, -1.5]]) popup(...K.flowers(), { x: bx + dx, z: bz + dz, scale: 0.7, sway: 0.5 });
     for (const [dx, dz] of [[10, 6], [-12, 4]]) slimeAt(bx + dx, bz + dz, 1, 'teal');
   }
   // 甲蟲平原: the beetle king on a scorched field, its brood rolling dung balls round it, a broken fence
-  { const [kx, kz] = atRoad(-118, -10);
-    const king = bossCard(BIMG.king, 4.6, 'mirror');
+  if (DORMANT_WEST) { const [kx, kz] = atRoad(-118, -10);
+    const king = bossCard('king', 4.6, 'mirror');
     const holder = new H.THREE.Group(); holder.add(king);
     const h = popup(null, null, { node: holder, height: 4.6, x: kx, z: kz, yaw: 0, level: true });
+    characters.bind(h, king, 'moving');
     BOSSES.push({ kind: 'king', h, parts: { king }, home: [kx, kz] }); mark(kx, kz, 8);
     for (const [dx, dz] of [[5, 3], [-5, 2.5], [3, -4], [-4, -4.5], [7.5, -1]]) babyAt(kx + dx, kz + dz);
     for (const [dx, dz, s] of [[6.5, 4.5, 1], [-6.5, 4, 0.8], [1, 5.5, 0.7]]) popup(P2.shape.mound(rnd, { w: 1.6, h: 1.4, lobes: 9, depth: 0.08 }), (P) => { P.gradient('#9a7a4a', '#6a4a28'); P.felt(0.7); P.marks('dab', { color: '#4a3018', alpha: 0.6, size: 0.12, density: 1.2 }); P.innerShade('#2a1808', { alpha: 0.4, blurPx: 6 }); }, { x: kx + dx, z: kz + dz, scale: s });
     popup(P2.fromDrawing((g) => { for (let k = 0; k < 5; k++) D.rect(g, -2.6 + k * 1.2, 0, 0.22, 1.6 - (k % 2) * 0.5); D.rect(g, -2.6, 0.9, 3.4, 0.2); }, { w: 6, h: 1.8, name: 'broken fence' }), woodPaint('#8a6a4a', { planks: 1 }), { x: kx - 9, z: kz + 6, yaw: 0.2 });
   }
   // 紫晶礦坑: cliff walls at the far west, a cave mouth, rails and a cart, webs, crystals, the spider queen's egg clutch
-  { const [sx, sz] = atRoad(-160, -8);
+  if (DORMANT_WEST) { const [sx, sz] = atRoad(-160, -8);
     for (let k = 0; k < 6; k++) popup(P2.roughen(P2.shape.hill(rnd, { w: 18, h: 9 - (k % 3), bumps: 3 }), rnd), (P) => { P.gradient('#6a6278', '#3e3848'); P.felt(0.5); P.marks('tick', { color: '#2a2434', alpha: 0.5, size: 0.04, angle: 1.2 }); P.layer((g) => { const { box, r } = P; for (let i = 0; i < 8; i++) { g.beginPath(); g.moveTo(box.x0 + r() * box.w, box.y0 + box.h * 0.2); g.lineTo(box.x0 + r() * box.w + 0.3, box.y0 + box.h * (0.5 + r() * 0.3)); g.lineTo(box.x0 + r() * box.w - 0.3, box.y0 + box.h * 0.2); g.fill(); } }, '#a888d8', { depth: 0.5 }); P.innerShade('#1a1422', { alpha: 0.4, blurPx: 12 }); }, { x: -183 + (k % 2) * 3, z: -62 + k * 15, yaw: Math.PI / 2 * 0.15 });
     popup(P2.fromDrawing((g) => { D.rect(g, -3.2, 0, 6.4, 5.2, 0.6); }, { w: 7, h: 5.5, name: 'cave' }), (P) => { P.gradient('#5a5266', '#3a3446'); P.felt(0.5); P.layer((g) => { g.beginPath(); g.moveTo(-1.8, 0); g.lineTo(1.8, 0); g.lineTo(1.8, 2.6); g.arc(0, 2.6, 1.8, 0, Math.PI); g.closePath(); g.fill(); }, '#120e18', { depth: 1 }); P.layer((g) => { g.fillRect(-2.1, 0, 0.35, 4.4); g.fillRect(1.75, 0, 0.35, 4.4); g.fillRect(-2.3, 4.3, 4.6, 0.4); }, '#7a5a3a', { depth: 0.7 }); }, { x: sx - 9, z: sz - 6, yaw: 0 });
     popup(P2.fromDrawing((g) => { D.poly(g, [[-1.2, 0.3], [1.2, 0.3], [1.5, 1.4], [-1.5, 1.4]]); D.ell(g, -0.8, 0.25, 0.3, 0.3); D.ell(g, 0.8, 0.25, 0.3, 0.3); D.ell(g, 0, 1.5, 1.2, 0.35); }, { w: 3.2, h: 2, name: 'cart' }), (P) => { P.fill('#5a4a40'); P.marks('rivet', { color: '#2a2028', alpha: 0.7, size: 0.08 }); P.layer((g) => { g.beginPath(); g.ellipse(0, 1.5, 1.1, 0.3, 0, 0, 7); g.fill(); }, '#a888d8', { depth: 0.5 }); }, { x: sx + 8, z: sz + 7, yaw: 0 });
     popup(P2.fromDrawing((g) => { for (const [ex, ey, r] of [[-0.8, 0.5, 0.5], [0, 0.55, 0.55], [0.8, 0.5, 0.5], [-0.4, 1.2, 0.45], [0.4, 1.2, 0.45]]) D.ell(g, ex, ey, r, r * 1.1); }, { w: 2.6, h: 2, name: 'eggs' }), (P) => { P.gradient('#c8b0e0', '#7a5aa0'); P.felt(0.4); P.marks('wave', { color: '#e0e85a', alpha: 0.8, size: 0.1, width: 2 }); P.glow((g) => { g.globalAlpha = 0.25; g.fillRect(-1.3, 0, 2.6, 2); }); }, { x: sx - 3.5, z: sz - 3, yaw: 0 });
-    const spider = bossCard(BIMG.spider, 4.2, BIMG.spider_back);
+    const spider = bossCard('spider', 4.2, BIMG.spider_back);
     const holder = new H.THREE.Group(); holder.add(spider);
     const h = popup(null, null, { node: holder, height: 4.2, x: sx, z: sz, yaw: 0, level: true });
+    characters.bind(h, spider, 'moving');
     BOSSES.push({ kind: 'spider', h, parts: { spider }, home: [sx, sz] }); mark(sx, sz, 9);
     for (const [dx, dz] of [[9, 4], [-8, 8]]) slimeAt(sx + dx, sz + dz, 1, 'metal');
   }
-  H.spots.forest = [-74, laneZ(-74) - 6]; H.spots.plains = [-118, laneZ(-118) - 3]; H.spots.mine = [-160, laneZ(-160) - 1];
+  H.spots.forest = [-74, laneZ(-74) - 6]; if (DORMANT_WEST) { H.spots.plains = [-118, laneZ(-118) - 3]; H.spots.mine = [-160, laneZ(-160) - 1]; }
 }
 
 // ---- the east meadow (月光草原): moon herbs to gather, a windmill, slimes; the old wind shrine in the west woods ----
@@ -1115,7 +1177,7 @@ const herbPaint = (P) => {
 function buildMeadow() {
   rnd = P2.rng(808);
   const mintShape = P2.fromDrawing(mintOutline, { w: 1.65, h: 1.65, res: 130, simplify: .65, name: 'moondew-mint' });
-  for (const [x, z] of [[27, -15], [31, -8], [36, -16], [39, -9], [29, -11.5], [35, -5.5]]) {
+  for (const [x, z] of [[27, -30], [31, -26], [36, -30], [39, -26], [29, -24.5], [35, -25.5]]) {
     const mint = makeCard(mintShape, { ...H.cardOpts(x, z, 1, null, 2), paint: herbPaint, back: 'mirror',
       edgeWidth: .022, thickness: .04, glowColor: '#dbf9e8', effects: 1 });
     const h = popup(null, null, { node: mint, height: 1.6, x, z, yaw: 0, level: true, sway: .22, sight: false });
@@ -1123,9 +1185,20 @@ function buildMeadow() {
     const i = GATHER.herbs.length; GATHER.herbs.push(h); mark(x, z, 1.4);
     INTER.push({ kind: 'herb', i, x, z, y: 2.0, r: 1.9, label: '採集 月露薄荷' });
   }
-  H.spots.meadow = [33, -10];
-  group(25, -20, ['bush', 'flowers', 'slime', 'rock'], 1); mark(25, -20, 3);
-  group(42, -3, ['flowers', 'slime', 'tuft'], 1); mark(42, -3, 3);
+  H.spots.meadow = [33, -26];
+  for (const [i, [x, z]] of [[29,-17],[37,-16],[30,-8],[39,-7]].entries()) {
+    house(x,z, i < 2 ? .08 : -.09, {w:4.2,d:3.1,wallH:3.3,roofH:2.1,roof:[C.teal,C.plum,C.red,C.indigo][i],seed:901+i});
+    popup(...K.flowers(), {x:x+2.6,z:z+2.1,scale:.8,sway:.3});
+    popup(...K.lantern(), {x:x-2.5,z:z+1.8,scale:.65});
+    H.lamp(x-2.5,2.5,z+1.8,.45,6);
+  }
+  const [sx, sz] = [25, -6];
+  popup(...westSign('東邊住宅區', '月光草原 ↑', '#57736b'), {x:sx,z:sz,scale:.75});
+  mark(sx,sz,1);
+  for (const [x,z,type] of [[23,-29,'teal'],[34,-34,'blue'],[43,-32,'teal'],[24,7,'blue'],[33,8,'teal'],[41,6,'blue']]) {
+    slimeAt(x,z,1,type);
+    mark(x,z,1.8);
+  }
   // the windmill: an 8-sided tower with a cone roof, its sails turning on an axle
   {
     const wx = 41, wz = -21;
@@ -1158,18 +1231,20 @@ const slimeImgs = Object.fromEntries(await Promise.all(['blue', 'teal', 'metal']
 window.__boot?.stage('build');
 function slimeAt(x, z, scale = 1, variant = null) {
   if (!variant) { const r = rnd(); variant = x < -24 ? (r < 0.6 ? 'metal' : 'teal') : x > 20 ? (r < 0.7 ? 'teal' : 'blue') : (r < 0.15 ? 'teal' : 'blue'); }
-  const card = imageCard(slimeImgs[variant], { height: 1.45, paper: H.paper, back: 'mirror', rim: 0.03, thickness: 0.05, contact: 0.2 });
+  const card = characters.create(`slime_${variant}`, slimeImgs[variant], { height: 1.45, paper: H.paper, back: 'mirror', rim: 0.03, thickness: 0.05, contact: 0.2 });
   const h = popup(null, null, { node: card, height: 1.45, x, z, scale: Math.max(0.85, Math.min(1.25, scale * (variant === 'metal' ? 1.2 : 1.05))), yaw: 0, level: true });
+  characters.bind(h, card, 'moving');
   LIFE.creatures.push([h, 'graze', variant]);
   return h;
 }
 
 // a wind spirit: the user's creature art as a laminated cutout (its own back art), floating above its shadow
 function spirit(x, z) {
-  const card = imageCard(spiritImg, { height: 2.4, paper: H.paper, back: spiritBackImg, rim: 0.035, thickness: 0.05, contact: 0 });
+  const card = characters.create('spirit_front', spiritImg, { height: 2.4, paper: H.paper, back: spiritBackImg, rim: 0.035, thickness: 0.05, contact: 0 });
   const holder = new H.THREE.Group(); holder.add(card); card.position.y = 1.1;
   const h = popup(null, null, { node: holder, height: 3.5, x, z, level: true });
   const ph = rnd() * 6.28; H.onStep((t) => { card.position.y = 1.1 + Math.sin(t * 2.1 + ph) * 0.25; card.rotation.z = Math.sin(t * 1.3 + ph) * 0.12; });
+  characters.bind(h, card, 'moving');
   FOES.push([h, 'spirit']); LIFE.creatures.push([h, 'float']);
   return h;
 }
@@ -1180,7 +1255,7 @@ function group(x, z, kinds, size = 1, ok = free) {
   clusterLayout(x, z, { n: kinds.length, size: size * 5.2, seed: Math.round(x * 13 + z * 7) & 1023 }).forEach((c, i) => {
     if (!ok(c.x, c.z, 0.2)) return;
     if (kinds[i] === 'bush') { bushStack(c.x, c.z, { yaw: c.yaw, scale: c.scale * size }); return; }
-    if (kinds[i] === 'slime') { slimeAt(c.x, c.z, c.scale * size); return; }
+    if (kinds[i] === 'slime') { if (c.x < -48) slimeAt(c.x, c.z, c.scale * size); return; }
     const [pts, paint] = K[kinds[i]]();
     const h = popup(pts, paint, { x: c.x, z: c.z, yaw: c.yaw, scale: c.scale * size * (kinds[i] === 'slime' ? 1.1 : 1), sway: ['tuft', 'flowers'].includes(kinds[i]) ? 0.6 : 0 });
     if (kinds[i] === 'crystals') H.glowing(h.group);
@@ -1205,12 +1280,13 @@ let heroHandle = null, HERO_SWING = null;
 const makeHero = (x, z) => {
   // a player's own picture may be wide (a lying cat, a big cape): keep its width in reason, never taller than the default
   const asp = heroImg.naturalWidth / Math.max(1, heroImg.naturalHeight), HH = Math.max(2.6, 4.4 * Math.min(1, 1.0 / asp));
-  const card = imageCard(heroImg, { height: HH, paper: H.paper, back: 'mirror', rim: 0.045, thickness: 0.06, contact: 0.18 });
+  const card = characters.create(HERO_SRC === './assets/hero.png' ? 'hero' : null, heroImg, { height: HH, paper: H.paper, back: 'mirror', rim: 0.045, thickness: 0.06, contact: 0.18 });
   const doll = new H.THREE.Group(), swing = new H.THREE.Group(); swing.add(card); doll.add(swing);   // swing: the attack lean (game-ui.js)
   HERO_SWING = swing;
   const hero = popup(null, null, { node: doll, height: HH, x, z, sway: 0 });
   // a paper puppet's walk: the card rocks on its base from foot to foot and hops a little with each step
-  H.setHero(hero, { turn: 'flip', step: 1.2, stride: (walked, gait) => { const ph = walked / 1.2 * Math.PI; card.rotation.z = Math.sin(ph) * 0.07 * gait; card.position.y = Math.abs(Math.sin(ph)) * 0.14 * gait; } });
+  characters.bind(hero, card, 'player');
+  H.setHero(hero, { turn: hero.group.userData.directional ? 'directional' : 'flip', step: 1.2, stride: (walked, gait) => { const ph = walked / 1.2 * Math.PI; card.rotation.z = Math.sin(ph) * 0.035 * gait; card.position.y = Math.sin(ph) ** 2 * 0.08 * gait; } });   // 每步的起伏用 sin²（落地處平滑，不像 |sin| 有尖角而一頓一頓）
   heroHandle = hero;
   return hero;
 };
@@ -1220,6 +1296,73 @@ if (flags.TEST) {
   popup(...K.tree(), { x: -3, z: -8, cross: true, sway: 0.8 }); bushStack(6.5, -6); popup(...K.crystals(), { x: -1, z: -2.5 });
   house(9, -11, -0.3, { seed: 79 });
 } else buildWorld();
+
+function buildCommuters() {
+  const staffHomes = [[29,-14],[37,-13],[30,-5],[39,-4],[35,-5],[31,-14]];
+  const keys = ['weapon','food','stone','tailor','erin','rosanna'];
+  for (const [i, key] of keys.entries()) {
+    const info = SHOP_INFO[key], height = info?.h || (key === 'erin' ? 5.6 : 4.1);
+    const image = info ? SHOPIMG[key] : key === 'erin' ? receptionistImg : rosannaImg;
+    const atlas = info?.img || (key === 'erin' ? 'receptionist' : 'rosanna');
+    const art = characters.create(atlas, image, { height, paper: H.paper, back:'mirror' });
+    const [x,z] = staffHomes[i];
+    const handle = popup(null,null,{node:art,height,x,z,level:true});
+    handle.group.visible = false;
+    MANUAL.add(handle);
+    handle.reset(1);
+    H.onRestart(() => handle.reset(1));
+    characters.bind(handle,art,'moving');
+    const door = H.spots['shopDoor_' + key] || H.spots[key === 'erin' ? 'guildDoor' : 'innDoor'];
+    const meet = [PL.x + 5.2 + (i%3)*1.35, PL.z + 5.2 + (i%2)*1.4];
+
+    const [open,close] = HOURS[SHOPS[key]?.hours || (key === 'erin' ? 'guild' : 'inn')];
+    // The inn stays open. Rosanna takes a short late-afternoon break.
+    const start = key === 'rosanna' ? 390 : open;
+    const end = key === 'rosanna' ? 1020 : close;
+    staff.push({key,handle,art,height,marker:staffMarker(key,height,true),contains:outdoorStaffBounds,pace:0,commute:{start,end,home:[x,z],door,meet}});
+  }
+}
+
+function walkStaff(npc, destination, dt) {
+  const { handle, art, contains } = npc, pos = handle.group.position;
+  if (npc.destination !== destination) {
+    npc.destination = destination;
+    npc.path = null;
+    npc.retry = 0;
+  }
+  if (!npc.path) {
+    npc.retry = (npc.retry ?? 0) - dt;
+    if (npc.retry <= 0) {
+      npc.path = staffNav.route([pos.x,pos.z],destination,contains);
+      npc.retry = .65;
+    }
+  }
+  let budget = H.walkSpeed * dt, walked = 0;
+  while (npc.path?.length && budget > 0) {
+    const [x,z] = npc.path[0], dx = x-pos.x, dz = z-pos.z, len = Math.hypot(dx,dz);
+    const step = Math.min(budget,len), ratio = len ? step/len : 0;
+    const next = [pos.x+dx*ratio,pos.z+dz*ratio];
+    if (!staffNav.segment([pos.x,pos.z],next)) { npc.path = null; break; }
+    [pos.x,pos.z] = next;
+    walked += step;
+    budget -= step;
+    if (step === len) npc.path.shift();
+  }
+  npc.pace += walked;
+  art.rotation.z = walked ? Math.sin(npc.pace * 4.8) * .055 : 0;
+  art.position.y = walked ? Math.abs(Math.sin(npc.pace * 4.8)) * .12 : 0;
+  return npc.path?.length === 0;
+}
+
+function staffSpawn(npc, point) {
+  const valid = (p) => npc.contains(p) && staffNav.clear(p);
+  const spawn = valid(point) ? point : staffNav.nearby(point,valid);
+  if (!spawn) return false;
+  npc.handle.group.position.x = spawn[0];
+  npc.handle.group.position.z = spawn[1];
+  npc.destination = null;
+  return true;
+}
 
 function buildWorld() {
   // the plaza: the crystal fountain on the magic circle
@@ -1280,6 +1423,7 @@ function buildWorld() {
   buildShops(homes);
   buildWest();
   buildMeadow();
+  buildCommuters();
   // the mage tower behind the plaza to the left: a 10-sided prism with a cone roof and a crystal finial
   {
     const tx = PL.x - 15, tz = PL.z - 17;
@@ -1287,7 +1431,7 @@ function buildWorld() {
       paints: { wall: [stoneWall(true), stoneWall(false), stoneWall(false)], roof: roofPaint(C.indigo) } });
     const th = popup(null, null, { node: t, height: 15.5, x: tx, z: tz });
     H.glowing(th.group); walk.solid(tx, tz, 2.8); mark(tx, tz, 3.6); H.spots.tower = [tx, tz];
-    bushStack(tx + 3.2, tz + 2.2, { scale: 0.8 }); group(tx - 3, tz + 3, ['crystals', 'rock', 'slime'], 0.8);
+    bushStack(tx + 3.2, tz + 2.2, { scale: 0.8 }); group(tx - 3, tz + 3, ['crystals', 'rock', 'tuft'], 0.8);
   }
   // the quest board and banners by the road (the market stalls moved into the four shops: buildShops)
   {
@@ -1305,7 +1449,7 @@ function buildWorld() {
     for (const z of [6, -16]) { const x = roadX(z) + 2.5; popup(...K.lantern(), { x, z, scale: 1.2 }); H.lamp(x, 3.8, z + 0.3, 0.7, 9); mark(x, z, 1.1); }
   }
   // doorstep scenes: a few different props at houses
-  group(PL.x - 8, PL.z - 1.5, ['flowers', 'barrel', 'slime'], 0.7); mark(PL.x - 8, PL.z - 1.5, 2.6);
+  group(PL.x - 8, PL.z - 1.5, ['flowers', 'barrel', 'tuft'], 0.7); mark(PL.x - 8, PL.z - 1.5, 2.6);
   group(PL.x + 9, PL.z - 3.2, ['crate', 'sacks', 'flowers'], 0.7); mark(PL.x + 9, PL.z - 3.2, 2.6);
   group(PL.x + 3, PL.z - 8.6, ['flowers', 'barrel'], 0.6); mark(PL.x + 3, PL.z - 8.6, 2);
   // the far north edge: stepped hill sails and the castle flat behind them, past the end of the walkable road
@@ -1316,7 +1460,7 @@ function buildWorld() {
   // the heroine, on the road below the plaza
   const hero = makeHero(HERO_AT[0], HERO_AT[1]);
   // a slime meadow beside the road near her start: the first fight is a few steps away
-  { rnd = P2.rng(77); const mx = HERO_AT[0] + 8, mz = HERO_AT[1] - 3;
+  { rnd = P2.rng(77); const mx = 15, mz = 10;
     for (const [dx, dz] of [[0, 0], [2.6, 1.4], [-1.8, 2.2], [1.2, -2.2]]) { const x = mx + dx, z = mz + dz; if (!free(x, z, 0.3)) continue; slimeAt(x, z, 1, 'blue'); }
     mark(mx, mz, 3.5); }
 
@@ -1387,7 +1531,7 @@ if (!flags.TEST) {
   life.flock({ size: 5, height: 3.4, colors: ['#f6f1e6', '#e9e2d4'] });
   life.flyers({ count: 8, colors: ['#fff6e0', C.lilac, C.gold], anchors: LIFE.flowers.slice(0, 8), roam: 1.4 });
   life.cloudShadows({ count: 4 });
-  for (const [h, behaviour] of LIFE.creatures) life.critter(h.group, { behaviour, hero: H.hero.group.position, walk: behaviour === 'float' ? null : H.walk, roam: behaviour === 'float' ? 0.9 : 1.2, speed: behaviour === 'float' ? 0.35 : 0.7 });
+  for (const [h, behaviour] of LIFE.creatures) life.critter(h.group, { directional: h.group.userData.directional, behaviour, hero: H.hero.group.position, walk: behaviour === 'float' ? null : H.walk, roam: behaviour === 'float' ? 0.9 : 1.2, speed: behaviour === 'float' ? 0.35 : 0.7 });
   LIFE.fx = life.bursts({ capacity: 120, cut: 'confetti', colors: [C.crystal, '#9fd07a', C.blossom, '#f6ecd4'], size: [0.12, 0.2] });   // slime hits
   life.setNight({ night: 1, dusk: 0.5 }[flags.MOOD] ?? 0); LIFE.life = life;   // the game clock drives it (WORLD.setTime)
   life.reset(H.target);
@@ -1431,7 +1575,7 @@ H.start();
       for (const c of LATER) c[0] = Math.hypot(c[2] - p.x, c[3] - p.z);
       LATER.sort((a, b) => a[0] - b[0]);
     }
-    RES = 0.75; while (LATER.length && performance.now() - t0 < 8) LATER.shift()[1](); RES = 1;
+    RES = 0.75; while (LATER.length && performance.now() - t0 < (H.lite ? 2 : 4)) LATER.shift()[1](); RES = 1;
     if (LATER.length) requestAnimationFrame(pump); else window.__ringDone = true;
   };
   if (LATER.length) setTimeout(() => requestAnimationFrame(pump), 800); }
@@ -1441,6 +1585,7 @@ const WORLD = {
   zoom: { config: ZOOM, reset: () => { zoomTarget = 1; }, get scale() { return zoomScale; }, get target() { return zoomTarget; }, get distance() { return H.view.dist; } },
   inside: false,                    // false (town) | 'guild' | 'inn' | 'inn2' (the 2F corridor) | 'room-small' | 'room-std' | 'room-suite' | 'shop-<weapon|food|stone|tailor>'
   go(to) {
+    if(!H.cinematic) WORLD.stageReset();
     // place her on the nearest standable spot (a step towards the camera at a time), so a door never leaves her behind
     // (her whole footprint clear of every solid: a spot half inside the lost-and-found box left her unable to walk)
     const pc0 = window.__papercraft, ok = (x, z) => { const s = walk.surface(x, z); return !!s && walk._feet(x, z, s.y) && [0, 1, 2, 3].every((k) => { const t = walk.surface(x + Math.cos(k * 1.571) * 0.5, z + Math.sin(k * 1.571) * 0.5); return t && walk._feet(x + Math.cos(k * 1.571) * 0.5, z + Math.sin(k * 1.571) * 0.5, t.y); }); };
@@ -1461,7 +1606,148 @@ const WORLD = {
     if (on) { h.group.visible = true; H.fold(h, true, delay); }
     else { H.fold(h, false, delay); setTimeout(() => { if (h._tok === tok) h.group.visible = false; }, 900 + delay * 1000); }
   },
-  dust: GATHER.dust, herbs: GATHER.herbs, desk: WORLD_REF.desk,
+  dust: GATHER.dust, herbs: GATHER.herbs, desk: WORLD_REF.desk, get dummy() { return WORLD_REF.dummy; },
+  staffTargets: [],
+  stageActor(id) {
+    if(id==='hero')return H.hero.group;
+    return stageActors.get(id)?.handle.group || staff.find(e=>e.key===id&&(WORLD.inside?!e.commute:e.commute&&e.handle.group.visible))?.handle.group ||
+      BOSSES.find(b=>b.kind===id)?.h.group;
+  },
+  stagePosition(id){return WORLD.stageActor(id)?.position;},
+  stageSpawn(id,at) {
+    if(stageActors.has(id))return true;
+    const info=SHOP_INFO[id],height=info?.h||(id==='erin'?5.6:4.1);
+    const monsterKey=id==='bear'?'bear_calm':id;
+    const image=info?SHOPIMG[id]:BIMG[monsterKey]||(id==='erin'?receptionistImg:rosannaImg);
+    const key=info?.img||(BIMG[monsterKey]?monsterKey:id==='erin'?'receptionist':'rosanna');
+    const art=characters.create(key,image,{height,paper:H.paper,back:'mirror'});
+    const group=new H.THREE.Group(),handle={group,p:1};
+    const actor={handle,art,contains:WORLD.stageBounds(),pace:0};
+    if(!staffSpawn(actor,at))return false;
+    group.add(art);H.scene.add(group);characters.bind(handle,art,'moving');stageActors.set(id,actor);
+    return true;
+  },
+  stageBounds(){
+    const room=WORLD.inside==='guild'?ROOM:WORLD.inside==='inn'?INN:WORLD.inside==='inn2'?INN2:WORLD.inside?.startsWith?.('room-')?ROOMS2[WORLD.inside.slice(5)]:SHOPR[WORLD.inside?.slice?.(5)];
+    return room?([x,z])=>inR(room,x,z):([x,z])=>x>=TOWN.x0&&x<TOWN.x1&&z>=TOWN.z0&&z<TOWN.z1;
+  },
+  stageRemove(id){
+    const actor=stageActors.get(id);
+    if(actor){actor.handle.group.removeFromParent();characters.remove(actor.art);stageActors.delete(id);}
+  },
+  staffMesh(it){
+    return staff.find(npc=>npc.marker===it||npc.service===it)?.handle.group;
+  },
+  stageReset(){
+    for(const id of stageActors.keys())WORLD.stageRemove(id);
+    WORLD.stageFocus=null;WORLD.stageZoom=1;WORLD.stageHero=null;WORLD.stageBear=null;WORLD.followTarget=null;
+    for(const npc of staff)delete npc.handle.group.userData.aimHeading;
+    if(H.hero){delete H.hero.group.userData.aimHeading;H.heroStride?.(0,0);}
+  },
+  stageMove(id,to,dt){
+    if(!to)return true;
+    const boss=id==='bear'?BOSSES.find(b=>b.kind==='bear'):null;
+    if(boss&&!WORLD.stageBear)WORLD.stageBear={handle:boss.h,art:new H.THREE.Group(),contains:WORLD.stageBounds(),pace:0};
+    const actor=stageActors.get(id)||staff.find(e=>e.key===id&&!e.commute)|| (boss ? WORLD.stageBear : null);
+    if(id!=='hero')return !actor||walkStaff(actor,to,dt);
+    const group=H.hero.group;
+    if(!WORLD.stageHero||WORLD.stageHero.room!==WORLD.inside)
+      WORLD.stageHero={room:WORLD.inside,handle:{group:new H.THREE.Group()},art:new H.THREE.Group(),contains:WORLD.stageBounds(),pace:0};
+    const proxy=WORLD.stageHero;
+    proxy.handle.group.position.copy(group.position);
+    const arrived=walkStaff(proxy,to,dt),pos=proxy.handle.group.position;
+    if(pos.x!==group.position.x||pos.z!==group.position.z)H.scriptHero(pos.x,pos.z);
+    return arrived;
+  },
+  stageFace(id,target,angle){
+    const actor=WORLD.stageActor(id),pos=WORLD.stagePosition(target);
+    if(actor&&pos)angle=Math.atan2(pos.x-actor.position.x,pos.z-actor.position.z);
+    if(actor&&Number.isFinite(angle))actor.userData.aimHeading=angle;
+  },
+  stageAnchor(name){
+    if(name==='foodDoor')return H.spots.shopDoor_food;
+    if(name==='foodApproach'){const [x,z]=H.spots.shopDoor_food;const point=[x,z+6];return staffNav.clear(point)?point:staffNav.nearby(point,staffNav.clear);}
+    if(name==='bearGrass'){const b=BOSSES.find(b=>b.kind==='bear');return [b.home[0]+6,b.home[1]+4];}
+    if(name==='guildEntry')return [ROOM.x,ROOM.z+ROOM.d/2-2.6];
+    if(name==='innBench')return [INN.x-6,INN.z+5];
+    // 旅館一樓樓梯口 → 二樓走廊 → 201 號房門口 → 房間裡（主線：露珊娜帶路）
+    if(name==='dummy')return WORLD_REF.dummy?[WORLD_REF.dummy.x,WORLD_REF.dummy.z]:null;
+    if(name==='innStairs')return [INN.x+1.2,INN.z-INN.d/2+0.7+3.8];
+    if(name==='inn2Stairs')return H.spots.inn2;
+    if(name==='door201')return H.spots.door2?.small;
+    if(name==='room201')return [ROOMS2.small.x,ROOMS2.small.z+ROOMS2.small.d/2-2.6];
+    if(name==='room201In')return [ROOMS2.small.x+1.6,ROOMS2.small.z+ROOMS2.small.d/2-3.4];
+    if(name==='board'){const it=INTER.find(e=>e.kind==='board');return [it.x,it.z];}
+    if(name==='foodInside')return [SHOPR.food.x,SHOPR.food.z+1.8];
+  },
+  canReachStaff(it,hp) { return staffNav.segment([hp.x,hp.z],[it.x,it.z]); },
+  staffCounterReady(it) {
+    const npc = staff.find((entry) => entry.service === it);
+    return !npc || Math.hypot(npc.handle.group.position.x-npc.home[0],npc.handle.group.position.z-npc.home[1]) < .85;
+  },
+  stepStaff(minute, dt, busy, hp, talkingTo = null) {
+    let waiting = null;
+    WORLD.staffTargets.length = 0;
+    for (const npc of staff) {
+      const { key, handle, height, home, commute, marker, service } = npc;
+      if (H.cinematic) continue;
+      const group = handle.group, pos = group.position;
+      if (commute) {
+        const {start,end,home,door,meet} = commute;
+        const phase = minute >= start - 28 && minute < start ? 'work'
+          : minute >= end && minute < end + 35 ? 'plaza'
+          : minute >= end + 35 && minute < end + 57 ? 'home' : null;
+        let arrived = false;
+        if (talkingTo === marker && group.visible && !WORLD.inside) {
+          group.userData.watchHeading = Math.atan2(hp.x-pos.x,hp.z-pos.z);
+        } else {
+          if (phase !== npc.phase) {
+            const wasVisible = group.visible;
+            npc.phase = phase;
+            npc.live = !phase ? false : wasVisible || staffSpawn(npc,phase === 'work' ? home : phase === 'plaza' ? door : meet);
+          }
+          group.visible = Boolean(phase && npc.live && !WORLD.inside);
+          if (!group.visible) continue;
+          const destination = phase === 'work' ? door : phase === 'plaza' ? meet : home;
+          arrived = busy ? false : walkStaff(npc,destination,dt);
+          if (arrived && phase === 'home') {
+            group.visible = npc.live = false;
+            continue;
+          }
+          group.userData.watchHeading = arrived ? (phase === 'work' ? 0 : Math.atan2(PL.x-pos.x,PL.z-pos.z)) : undefined;
+        }
+      } else {
+        const room = key === 'erin' ? 'guild' : key === 'rosanna' ? 'inn' : 'shop-' + key;
+        if (WORLD.inside !== room) continue;
+        const nearService = Math.hypot(hp.x-service.x,hp.z-service.z) < 3.6;
+        if (!busy) {
+          if (nearService) {
+            npc.working = false;
+            if (!walkStaff(npc,home,dt)) waiting = {x:pos.x,y:pos.y+height,z:pos.z,key};
+          } else if (npc.idle > 0) {
+            npc.idle -= dt;
+            npc.art.rotation.z = npc.working ? Math.sin(npc.idle * 8) * .028 : 0;
+          } else if (walkStaff(npc,npc.rounds[npc.round],dt)) {
+            npc.round = (npc.round+1) % npc.rounds.length;
+            npc.idle = 2.7;
+            npc.working = true;
+          } else if (!npc.path) {
+            npc.round = (npc.round+1) % npc.rounds.length;
+            npc.idle = .4;
+          }
+        }
+        if (busy) {
+          npc.art.rotation.z = 0;
+          npc.art.position.y = 0;
+        }
+        group.userData.watchHeading = nearService || talkingTo === marker ? Math.atan2(hp.x-pos.x,hp.z-pos.z)
+          : npc.working && npc.idle > 0 ? Math.PI : undefined;
+      }
+      marker.x = pos.x; marker.z = pos.z; marker.y = pos.y + height + .65;
+      WORLD.staffTargets.push(marker);
+    }
+    return waiting;
+  },
   // the day's light from the game clock (hours 0..24): night, dawn gold, day, evening gold, dusk, night
   setTime(h) {
     if (WORLD._h !== undefined && Math.abs(h - WORLD._h) < 0.03) return; WORLD._h = h;
@@ -1498,10 +1784,13 @@ if (!flags.TEST) {
     goal.set(hp.x, 1.5 + hp.y * 0.5, hp.z - 2.5);
     if (WORLD.inside) { const [R, sx] = cameraRooms[WORLD.inside] || [ROOM, 6]; goal.x = Math.min(Math.max(goal.x, R.x - sx), R.x + sx); goal.z = Math.min(Math.max(goal.z, R.z - 2.5), R.z + 1.5); }
     else { goal.x = Math.min(Math.max(goal.x, TOWN.x0 + 8), TOWN.x1 - 8); goal.z = Math.min(Math.max(goal.z, TOWN.z0 + 6), TOWN.z1 - 8); }
+    const stage=typeof WORLD.stageFocus==='string'?WORLD.stagePosition(WORLD.stageFocus):WORLD.stageFocus;
+    if(stage)goal.set(stage.x??stage[0],1.8,stage.z??stage[1]);
     if (!ready || goal.distanceTo(T) > 30) { T.copy(goal); ready = true; } else T.lerp(goal, 1 - Math.exp(-dt * 4.5));
     ctx.target.copy(T);
     zoomScale += (zoomTarget - zoomScale) * (1 - Math.exp(-dt * ZOOM.damping));
-    const d = H.view.dist = (WORLD.inside ? VIEW_ROOM : VIEW_TOWN) / zoomScale;
+    const targetDistance=(WORLD.inside?.startsWith?.('shop-')?45:WORLD.inside?VIEW_ROOM:VIEW_TOWN)/(zoomScale*(WORLD.stageZoom||1));
+    const d=H.view.dist=H.view.dist+(targetDistance-H.view.dist)*(1-Math.exp(-Math.max(dt,.001)*8));
     ctx.camera.position.set(T.x, T.y + Math.sin(PITCH) * d, T.z + Math.cos(PITCH) * d); ctx.camera.lookAt(T);
     if (T.distanceTo(ctx.shadowAt) > 3) { ctx.shadowAt.copy(T); ctx.fitShadow(ctx.lights, ctx.shadowAt); }
     ctx.setFocus(hp.x, hp.y + 1.8, hp.z);

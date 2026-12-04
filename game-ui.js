@@ -1,3 +1,6 @@
+import { EXPLORATIONS, SHOP_JOBS, AFFINITY_SCENES } from './lib/resident-adventures.js';
+import { getLanguage, setLanguage, languageSelect, watchLanguage, t, setMarkup } from './lib/i18n.js';
+import { createShopJobs, shopJobText } from './lib/shop-jobs.js';
 // 紙雕小鎮「風鈴鎮」：商店、背包、裝備、戰鬥、冒險者公會（文字 RPG 對話、任務公佈欄、五種任務）
 // 滑鼠左鍵：攻擊　B：背包　C：裝備欄　E：互動（攤販、門、櫃台、公佈欄、採集、調查）　Esc：關閉
 // 貨幣：100 銅幣 = 1 銀幣，100 銀幣 = 1 金幣（程式裡一律以「銅幣」為單位記帳）
@@ -8,8 +11,13 @@
 // atk 攻擊、def 防禦、mag 魔力、hp 最大 HP；魔石是消耗品：elem 屬性、uses 新品使用次數、use 效果（不能裝備）
 import { UPDATE8_ICONS, SPELL_ICONS, ELEMENT_ICONS } from './ui-art.js';
 import { RESEARCH, MATERIALS, EXTRA_SPELLS, RECIPES9, pairKey, findRecipe, cardElement, researchHint, reachableSpells } from './magic-research.js';
+import { createDirector } from './lib/cutscene.js';
+import { RESIDENTS, GIFT, SIDE_QUESTS, cleanResidents, preference, relationStage } from './lib/residents.js';
+import { TOPICS as CHAT_TOPICS, LEADS as CHAT_LEADS } from './lib/resident-chat.js';
+import { createStory, freshStory, cleanStory } from './lib/story.js';
+import { CHAPTER1, START_SPELLS, spellType, TYPE_LABEL, ms02Rest } from './lib/story-ch1.js';
 
-const DIMENSION_PRICE = 240 * 10000;
+const DIMENSION_PRICE = 200000 * 10000;                          // 20 萬金幣（使用者 2026-12-05 決定）；賽洛斐爾「艾爾維亞城的進貨」後才上架
 const MINT_PRODUCTS = {
   mintLeaves: { price: 600, effects: {} },
   mintSachet: { price: 600, effects: { calm: 'pending', insectRepellent: 'pending' } },
@@ -39,6 +47,7 @@ export const ITEMS = {
   softBoots:   { name: '軟皮短靴', type: 'armor', slot: 'feet',  price: 6000,  icon: ['boots', '#a8703f', '#4a2e1e'], desc: '走一整天腳也不痠。', def: 1, hp: 5 },
   ironBoots:   { name: '鐵靴',     type: 'armor', slot: 'feet',  price: 15000, icon: ['boots', '#cfd6dc', '#5a5a64'], desc: '踢得到史萊姆也踩得住岩地。', def: 3 },
   travelCloak: { name: '旅人披風', type: 'armor', slot: 'cloak', price: 12000, icon: ['cloak', '#3f7f80', '#e0b24a'], desc: '擋風遮雨的披風，夜裡也很暖。', def: 2, hp: 10 },
+  storyCloak: { name: '防身披風', type: 'armor', slot: 'cloak', price: 0, icon: ['cloak', '#987b62', '#e0b24a'], desc: '妮珂送給新手冒險者的披風。', def: 1, hp: 5 },
   linenShoes:  { name: '亞麻布鞋', type: 'armor', slot: 'feet',  price: 4500,  icon: ['boots', '#d8c8a0', '#7a5236'], desc: '裁縫店手縫的布鞋，又輕又透氣。', def: 1, hp: 8 },
   ribbonBand:  { name: '緞帶髮飾', type: 'accessory', slot: 'acc', price: 5000, icon: ['pendant', '#c87890', '#f3e6c8'], desc: '裁縫店的緞帶結，戴上心情會變好。', def: 1, mag: 1 },
   copperRing:  { name: '銅戒指',   type: 'accessory', slot: 'acc', price: 8000,  icon: ['ring', '#d08a3e', '#c8453a'], desc: '鑲了紅色小石子的戒指。', atk: 1, def: 1 },
@@ -78,6 +87,9 @@ export const ITEMS = {
   acidGel:     { name: '酸性膠液',   type: 'material', price: 350,  icon: ['gel', '#7fe07a'], desc: '藍綠色史萊姆的膠液，含腐蝕性，需以特殊容器保存，可用於製藥或特定合成。' },
   metalGel:    { name: '金屬凝膠',   type: 'material', price: 1800, icon: ['gel', '#c8ccd4'], desc: '白鐵色史萊姆的凝膠（稀有），含少量金屬成分，可用於高級鍛造或魔導裝置。' },
   restTicket:  { name: '綿羊亭休息券', type: 'ticket', price: 0, icon: ['ticket'], desc: '露珊娜手寫的休息券。可以在旅館免費休息 3 小時（小單人房或標準房）。' },
+  // 主線專用（type quest：不能販賣、不能丟棄）
+  innVoucher:  { name: '旅館休息券', type: 'quest', price: 0, icon: ['ticket'], desc: '露珊娜送給瑪芮的休息券，瑪芮又轉送給了你。交給綿羊亭的露珊娜，可以免費休息三個小時。' },
+  practicePinwheel: { name: '練習用紙風車', type: 'quest', price: 0, icon: ['feather'], desc: '艾琳摺給新人練習微風採集用的小紙風車。沒有其他用途。' },
   // 糞甲蟲寶的素材
   babyShell:   { name: '糞甲蟲甲殼',   type: 'material', price: 3000,   icon: ['shell', '#c8453a'], desc: '鮮紅色、耐熱的小甲殼，可用於防具製作。' },
   stinkBall:   { name: '臭彈核心',     type: 'material', price: 5000,   icon: ['blob', '#e0a03a'], desc: '可提煉成驅獸劑或高效肥料。……味道很重。' },
@@ -310,7 +322,7 @@ const SLOTS = 48, SELL_RATE = 0.5, BASE = { atk: 2, def: 1, mag: 0, hp: 100 };
 
 // ---- 貨幣 -----------------------------------------------------------------------------------------------------------
 const split = (c) => [Math.floor(c / 10000), Math.floor((c % 10000) / 100), c % 100];
-export const moneyText = (c) => { const [g, s, b] = split(Math.max(0, Math.round(c))); const p = []; if (g) p.push(`${g} 金幣`); if (s) p.push(`${s} 銀幣`); if (b || !p.length) p.push(`${b} 銅幣`); return p.join(' '); };
+export const moneyText = (c) => { const [g, s, b] = split(Math.max(0, Math.round(c))); const p = []; if (g) p.push(`${g} ${t('金幣')}`); if (s) p.push(`${s} ${t('銀幣')}`); if (b || !p.length) p.push(`${b} ${t('銅幣')}`); return p.join(' '); };
 const moneyHTML = (c) => { const [g, s, b] = split(Math.max(0, Math.round(c))); return `<span class="pc-money">${g ? `<span><i class="cg"></i>${g}</span>` : ''}${s ? `<span><i class="cs"></i>${s}</span>` : ''}${b || (!g && !s) ? `<span><i class="cc"></i>${b}</span>` : ''}</span>`; };
 
 // ---- 任務 -----------------------------------------------------------------------------------------------------------
@@ -354,6 +366,9 @@ const BEAR_REWARD = 580 * 10000;
 const RANKS = [['F', 0], ['E', 2], ['D', 5], ['C', 9], ['B', 14], ['A', 20]];
 const rankOf = (pts) => RANKS.filter(([, p]) => pts >= p).pop()[0];
 const rankIdx = (r) => RANKS.findIndex(([k]) => k === r);
+const QUEST_RANK = { clean: 'F', docs: 'F', slime: 'F', herb: 'D', feather: 'D', gel: 'D', acid: 'D', spirit: 'D' };
+const questRank = (q) => q.boss ? 'A' : QUEST_RANK[q.tpl] || q.minRank;
+const meetsQuestRank = (q, rank) => !questRank(q) || rankIdx(rank) >= rankIdx(questRank(q));
 
 
 // ==== 集中設定（數值平衡都改這裡；標「暫定」的見 UPDATE_DECISIONS.md） ==========================================
@@ -361,7 +376,7 @@ const rankIdx = (r) => RANKS.findIndex(([k]) => k === r);
 const TIME = { realSecondsPerDay: 7200, gameSecondsPerDay: 86400, multiplier: 12, maxFrameSeconds: 1 };
 const GAME_MIN_PER_SEC = TIME.multiplier / 60;
 // 營業時間（遊戲分鐘）；打烊前提醒（遊戲分鐘）
-const HOURS = { guild: [9 * 60, 22 * 60], food: [5 * 60, 19 * 60], weapon: [9 * 60, 22 * 60], magic: [11 * 60, 23 * 60], tailor: [10 * 60, 21 * 60], inn: [0, 24 * 60] };
+export const HOURS = { guild: [9 * 60, 22 * 60], food: [5 * 60, 19 * 60], weapon: [9 * 60, 22 * 60], magic: [11 * 60, 23 * 60], tailor: [10 * 60, 21 * 60], inn: [0, 24 * 60] };
 const CLOSING_WARN = [30, 10];
 const GUILD_OPEN = HOURS.guild[0], GUILD_CLOSE = HOURS.guild[1];
 // 魔物、素材重生（遊戲分鐘，跟世界時鐘走：睡覺跳過時間也會重生）
@@ -377,15 +392,16 @@ const TOWNS = { 風鈴鎮: { revive: 'town', label: '風鈴鎮 冒險者公會�
 const DEFAULT_TOWN = '風鈴鎮', TOWN_EDGE_X = -50;
 
 // 公會任務池：依冒險者等級（minRank）與權重（weight）每天抽一次，抽好的公佈欄存進存檔，不會因重開或重整而重抽
+const DORMANT_REQUESTS = new Set(['beetles', 'boss_king', 'boss_spider', 'mat_silk', 'mat_armor', 'mat_shell']);
 const BOARD = { min: 5, max: 8, cooldown: 2, bossChance: 0.24, maxActive: 3,
   weights: { 討伐: 1, 採集: 1, 勞動: 1, 文書處理: 1, 調查: 1, 交付: 0.7 } };
 function postingsFor(day, done = {}, rank = 'F', claimed = {}, active = []) {
   const r = qrng(day * 7919 + 17);
   const pool = Object.entries(QUEST_TPL).map(([tpl, make], i) => ({
     tpl, ...make(qrng(day * 104729 + i * 31 + 7)), day, id: `${tpl}-${day}-${i}`,
-  })).filter((q) => (!q.once || !done[q.tpl]) && !active.includes(q.tpl) &&
+  })).filter((q) => !DORMANT_REQUESTS.has(q.tpl) && (!q.once || !done[q.tpl]) && !active.includes(q.tpl) &&
     (claimed[q.tpl] == null || day - claimed[q.tpl] > BOARD.cooldown) &&
-    (!q.minRank || rankIdx(rank) >= rankIdx(q.minRank)) && (!q.boss || r() < BOARD.bossChance));
+    meetsQuestRank(q, rank) && (!q.boss || r() < BOARD.bossChance));
   const list = [], count = intIn(r, BOARD.min, BOARD.max);
   while (pool.length && list.length < count) {
     let t = r() * pool.reduce((sum, q) => sum + BOARD.weights[q.type], 0);
@@ -468,7 +484,43 @@ const CSS = `
 .pc-journal-spine {background:linear-gradient(90deg,#ae8e65aa,#82603999 40%,#ae8e651a)}
 .pc-journal-list,.pc-journal-page {min-width:0;overflow:auto;overflow-wrap:anywhere;max-height: min(53vh,470px);padding:12px;box-sizing:border-box}
 .pc-journal-list {display:flex;flex-direction:column;gap:6px}
-.pc-journal-list button {flex:none;font-size:.9em}
+.pc-journal-list button {flex:none;display:flex;align-items:center;gap:8px;text-align:left;font-size:.9em}
+.pc-jthumb {width:35px;height:35px;flex:none;display:grid;place-items:center;border-radius:8px;background:radial-gradient(circle at 45% 32%,#fff7df,#ded0af);outline:1px solid #ad89634a}
+.pc-jthumb img,.pc-jthumb svg {width:31px;height:31px;object-fit:contain}
+.pc-journal-page figure {background:radial-gradient(ellipse at center,#fff8e8,#e7d2aa);box-shadow:inset 0 0 0 1px #a8845866;border-radius:8px}
+.pc-hearts {color:#a83f52;display:inline-flex;flex-wrap:wrap;letter-spacing:.08em}
+.pc-hearts span {color:#a07070}
+.pc-scene-fade{position:fixed;inset:0;background:#1d1718;opacity:0;pointer-events:none;z-index:200;transition:opacity .42s}
+.pc-act-emote{position:fixed;z-index:40;pointer-events:none;transform:translate(-50%,-120%);padding:3px 9px;border:1px solid #694c3f;border-radius:45% 49% 43% 37%;background:#fff0d1;color:#693f48;box-shadow:2px 3px #724c4666;font-size:22px;font-weight:900;animation:pc-emote-in .23s ease-out}
+.pc-act-emote[data-icon=heart],.pc-act-emote[data-icon=angry]{color:#aa3850}
+.pc-act-emote[data-icon=sweat],.pc-act-emote[data-icon=tear]{color:#40768b}
+@keyframes pc-emote-in{from{opacity:0;transform:translate(-50%,-80%) scale(.6)}to{opacity:1;transform:translate(-50%,-120%) scale(1)}}
+.pc-heart-grid i {font-style:normal;background:linear-gradient(to right,#a83f52 var(--heart),#bca6a0 var(--heart));color:transparent;background-clip:text;font-size:19px}
+.pc-gift-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}
+.pc-gift-list svg{width:22px;height:22px;vertical-align:middle}
+.pc-staff-bubble {position:fixed;transform:translate(-50%,-112%);padding:7px 11px;background:#fff5dc;color:#503327;border:1px solid #876445;border-radius:9px;box-shadow:2px 3px 0 #47332455;pointer-events:none;font-size:14px}
+.pc-staff-bubble::after {content:'';position:absolute;left:46%;bottom:-5px;width:8px;height:8px;background:#fff5dc;border-right:1px solid #876445;border-bottom:1px solid #876445;transform:rotate(45deg)}
+.pc-cols.gear {grid-template-columns:minmax(0,1.12fr) minmax(0,.85fr) minmax(0,1fr);align-items:start}
+.pc-cols.gear .pc-stats {margin:0;padding:10px}
+.pc-cols.gear .pc-bagdrop {container-type:inline-size}
+.pc-cols.gear .pc-grid {grid-template-columns:repeat(3,minmax(0,1fr));max-height:260px;max-height:100cqw;overflow:auto}
+.pc-cols.gear .pc-doll {grid-template-columns:minmax(36px,1fr) minmax(52px,1.2fr) minmax(36px,1fr)}
+.pc-level,.pc-abilities>div {display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;background:#fbf0da;border:1px solid #ccb18d;border-radius:8px}
+.pc-level {background:#e8d5b2}
+.pc-abilities {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.pc-abilities small {display:block;font-size:.78rem;color:#695341}
+.pc-abilities strong small {display:inline}
+@media(max-width:620px) {
+  .pc-cols.gear {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .pc-cols.gear .pc-doll {grid-template-columns:minmax(22px,1fr) minmax(24px,1fr) minmax(22px,1fr);grid-template-rows:repeat(5,40px);gap:8px 3px;padding:5px}
+  .pc-cols.gear .pc-gslot {width:100%;height:36px;box-sizing:border-box;border-radius:6px}
+  .pc-cols.gear .pc-gslot .lab {font-size:9px;padding:0 2px}
+  .pc-cols.gear .pc-stats {padding:5px;font-size:12px}
+  .pc-cols.gear .pc-stats .r {gap:4px}
+  .pc-cols.gear .pc-stats b {font-size:12px}
+  .pc-gearbag {grid-column:1/-1}
+  .pc-abilities {grid-template-columns:1fr}
+}
 .pc-journal-list [aria-pressed="true"] {background:#d9b580}
 .pc-journal-page figure {margin:0 auto;display:flex;justify-content:center;gap:8px}
 .pc-journal-page figure :is(svg,img) {width:90px;max-width:100%;height:90px;object-fit:contain}
@@ -500,6 +552,25 @@ const CSS = `
 .pc-money i.cc { background: radial-gradient(circle at 35% 35%, #f6c8a0, #c07a4a 60%, #7a4424); }
 .pc-hp { width: 90px; height: 10px; border: 1.5px solid var(--ink); border-radius: 6px; background: #e8d8b8; overflow: hidden; display: inline-block; }
 .pc-hp > i { display: block; height: 100%; background: linear-gradient(#e2808f, #c8453a); transition: width .25s; }
+.pc-touch {position:fixed;inset:0;z-index:19;pointer-events:none}
+.pc-touch button,.pc-stick {pointer-events:auto;touch-action:none;user-select:none;background:#fff4d9aa;border:1px solid #6d5449;color:#492f27;border-radius:14px}
+.pc-stick {position:absolute;left:max(18px,env(safe-area-inset-left));bottom:22px;width:104px;height:104px;border-radius:50%;display:grid;place-items:center}
+.pc-stick i {width:42px;height:42px;background:#704c526f;border-radius:50%;pointer-events:none}
+.pc-touch-actions {position:absolute;right:max(16px,env(safe-area-inset-right));bottom:22px;display:grid;grid-template-columns:repeat(2,auto);gap:6px}
+.pc-touch button {min-height:42px;padding:0 9px;font-weight:700}
+.pc-touch-menu {position:absolute;right:60px;top:8px;display:flex;gap:4px}
+.pc-touch-menu button {min-height:34px}
+.pc-mobile .pc-hotbar {bottom:6px;max-width:52vw}
+.pc-mobile .pc-hot {width:clamp(22px,5vw,38px);height:clamp(22px,5vw,38px)}
+.pc-mobile .pc-keys {display:none}
+.pc-touch-spells {display:flex;flex-wrap:wrap;gap:8px}
+.pc-touch-spells svg {width:26px;height:26px;vertical-align:middle}
+.pc-rotate {display:none}
+@media(orientation:portrait) {.pc-rotate {display:grid;position:fixed;inset:0;place-items:center;background:#3f2c25;color:#fff5df;z-index:500;pointer-events:auto;font-size:20px}.pc-touch {display:none}}
+@media(orientation:portrait) {.pc-ui:has(.pc-veil.open,.pc-talk.open) .pc-rotate {display:none}}
+.pc-hud .pc-level-chip {font-size:13px;font-variant-numeric:tabular-nums}
+.pc-exp {width:clamp(50px,7vw,94px);height:9px;border:1px solid #714c32;border-radius:6px;background:#ead9b9;overflow:hidden}
+.pc-exp > i {display:block;height:100%;background:linear-gradient(#b3dfba,#51866d);transition:width .24s}
 .pc-keys { position: fixed; top: 14px; right: 64px; z-index: 20; pointer-events: none; font-size: 13px; }
 .pc-gearbtn { position: fixed; top: 14px; right: 14px; z-index: 21; width: 40px; height: 36px; justify-content: center; font-size: 20px; cursor: pointer; padding: 0; }
 .pc-gearbtn:hover { background: #fff3c4; }
@@ -507,6 +578,7 @@ const CSS = `
 .pc-death .rows > div { display: grid; grid-template-columns: 130px 1fr; gap: 10px; padding: 8px 10px; background: #fbf4e2; border: 1.5px solid #c9ad7e; border-radius: 8px; }
 .pc-death .rows b { color: #8a2a2a; }
 .pc-death .note { margin-top: 10px; font-size: 13px; color: #6a4a32; }
+.pc-settings .paper-language select { max-width: 100%; padding: 5px 8px; color: #453125; background: #fff9ec; border: 1px solid #c9ad7e; border-radius: 6px; font: inherit; }
 .pc-settings .row { display: grid; grid-template-columns: 130px 1fr auto; gap: 12px; align-items: center; padding: 12px 4px; border-bottom: 1px dashed #c9b89a; font-weight: 700; }
 .pc-settings input[type=range] { width: 100%; accent-color: #7a4a78; }
 .pc-settings .val { font-variant-numeric: tabular-nums; min-width: 48px; text-align: right; }
@@ -515,7 +587,37 @@ const CSS = `
 .pc-track { position: fixed; top: 64px; left: 14px; z-index: 19; pointer-events: none; display: flex; flex-direction: column; gap: 6px; max-width: 300px; }
 .pc-track .t { background: rgba(246,236,212,.92); border: 2px solid var(--edge); border-radius: 9px; padding: 4px 10px; font-size: 13px; font-weight: 700; box-shadow: 0 2px 0 #b99a6a; }
 .pc-track .t.ready { background: #fff3c4; }
+.pc-track .t.story { background: #f3e6f0; border-color: #7a4a78; }
+.pc-hint { position: fixed; right: 16px; bottom: 96px; z-index: 39; max-width: min(360px, calc(100vw - 32px)); background: var(--paper); border: 2px solid var(--edge); border-radius: 10px; padding: 9px 12px; font-size: 14px; line-height: 1.5; box-shadow: 0 3px 0 #b99a6a; cursor: pointer; }
+.pc-hint::before { content: attr(data-caption) '　'; font-weight: 800; color: #7a4a78; }
+.pc-chapter-finish { margin: 24px; padding: 48px 24px; text-align: center; color: #533a2c; background: var(--paper); border: 2px solid var(--edge); box-shadow: 0 6px 0 #b99a6a; animation: pc-chapter-fade 3.2s both; }
+@keyframes pc-chapter-fade { 0%, 100% { opacity: 0; } 13%, 74% { opacity: 1; } }
+.pc-reg { display: flex; flex-direction: column; gap: 10px; }
+.pc-reg-name { display: flex; align-items: center; gap: 10px; font-weight: 800; }
+.pc-reg-name input { flex: 1; max-width: 260px; font: inherit; font-size: 17px; padding: 8px 12px; border: 2px solid var(--edge); border-radius: 8px; background: #fffdf4; color: #2a1a10; caret-color: #b4523c; cursor: text; transition: background .12s, box-shadow .12s, border-color .12s; }
+/* 滑鼠移到姓名欄、或正在輸入時，框線和底色都要明顯變化（淺色底上的文字游標很細，不容易看出是否在框內） */
+.pc-reg-name input:hover { background: #fff3cf; border-color: #b4523c; box-shadow: 0 0 0 3px #f2cf8a; }
+.pc-reg-name input:focus { outline: none; background: #ffffff; border-color: #b4523c; box-shadow: 0 0 0 3px #e7a25a; }
+.pc-reg-name input::placeholder { color: #9a7a5a; }
+.pc-reg-note { margin: 0; font-size: 13px; color: #6b5640; }
+.pc-reg-warn { margin: 0; padding: 6px 10px; border-radius: 8px; background: #fff3c4; border: 2px dashed #b4823c; font-weight: 700; font-size: 14px; }
+.pc-reg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.pc-reg-card { display: flex; flex-direction: column; gap: 4px; text-align: left; font: inherit; padding: 8px 10px; border: 2px solid var(--edge); border-radius: 10px; background: #fffaf0; cursor: pointer; box-shadow: 0 2px 0 #b99a6a; }
+.pc-reg-card.on { background: color-mix(in srgb, var(--element) 18%, #fffaf0); outline: 3px solid var(--element); }
+.pc-reg-card .el { display: flex; align-items: center; gap: 6px; color: var(--element); }
+.pc-reg-card .el i { display: inline-flex; width: 22px; height: 22px; font-style: normal; }
+.pc-reg-card .el i svg { width: 22px; height: 22px; }
+.pc-reg-card .sp { display: flex; align-items: center; gap: 6px; }
+.pc-reg-card .sp svg, .pc-reg-card .sp img { width: 28px; height: 28px; }
+.pc-reg-card .sp small { margin-left: auto; padding: 1px 6px; border-radius: 6px; background: var(--element); color: #fff; font-weight: 800; }
+.pc-reg-card .nums { font-size: 13px; font-weight: 700; }
+.pc-reg-card .use { font-size: 12px; color: #5b4632; line-height: 1.45; }
+.pc-reg-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-weight: 700; }
+.pc-reg-sheet { background: #fffdf4; border: 2px solid var(--edge); border-radius: 10px; padding: 12px 16px; font-size: 15px; }
+.pc-reg-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 8px; }
 .pc-tag { display: inline-block; font-size: 11px; font-weight: 700; color: #fff8ea; padding: 0 6px; border-radius: 5px; border: 1.5px solid var(--ink); margin-right: 6px; white-space: nowrap; }
+.pc-quest-marker { position: fixed; top: 0; left: 0; z-index: 20; color: #3d2d50; font-weight: 800; font-size: 13px; pointer-events: none; white-space: nowrap; }
+.pc-quest-marker:not([hidden]) { padding: 3px 8px; border-radius: 10px; background: #fff7df; border: 1px solid #835caf; translate: -50% -100%; }
 .pc-prompt { position: fixed; z-index: 21; transform: translate(-50%, -100%); pointer-events: none; background: var(--paper); border: 2px solid var(--edge);
   border-radius: 10px; padding: 5px 12px; font-size: 15px; font-weight: 700; white-space: nowrap; box-shadow: 0 3px 0 #b99a6a, 0 6px 12px rgba(58,36,18,.3); transition: opacity .15s; }
 .pc-prompt::after { content: ''; position: absolute; left: 50%; bottom: -8px; margin-left: -7px; border: 7px solid transparent; border-top-color: var(--edge); border-bottom: 0; }
@@ -533,7 +635,7 @@ const CSS = `
 .pc-head .pc-say { flex: 1; font-size: 14px; color: #6a4a32; min-width: 160px; }
 .pc-close { margin-left: auto; cursor: pointer; border: 2px solid var(--edge); background: var(--paper2); border-radius: 8px; padding: 4px 10px; font: inherit; font-weight: 700; }
 .pc-cols { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
-.pc-cols.gear { grid-template-columns: 300px 1fr; }
+
 .pc-slot .u { position: absolute; left: 3px; top: 2px; font-size: 10px; font-weight: 800; color: #fff8ea; background: #7a4a78; border-radius: 5px; padding: 0 3px; pointer-events: none; }
 .pc-slot .qb { position: absolute; right: 3px; top: 2px; font-size: 10px; font-weight: 800; color: #fff; border-radius: 50%; width: 16px; height: 16px; display: grid; place-items: center; pointer-events: none; }
 .pc-slot .q-優良 { background: #d0a020; } .pc-slot .q-普通 { background: #8a8a8a; } .pc-slot .q-瑕疵 { background: #a8584a; }
@@ -542,7 +644,7 @@ const CSS = `
 .pc-hot .u { position: absolute; left: 3px; top: 1px; font-size: 10px; font-weight: 800; color: #fff8ea; background: #7a4a78; border-radius: 5px; padding: 0 3px; pointer-events: none; }
 canvas.aiming { cursor: crosshair !important; }
 .pc-status.buff { background: #e6f2d8; border-color: #6fa83a; color: #2f6a2a; }
-@media (max-width: 760px) { .pc-cols, .pc-cols.gear { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .pc-cols:not(.gear) { grid-template-columns: 1fr; } }
 .pc-sub { font-size: 14px; font-weight: 700; margin: 0 0 8px; color: #6a4a32; letter-spacing: .1em; }
 .pc-list { display: flex; flex-direction: column; gap: 8px; }
 .pc-row { display: flex; align-items: center; gap: 10px; background: #fbf4e2; border: 2px solid #c9ad7e; border-radius: 10px; padding: 6px 8px; }
@@ -567,8 +669,8 @@ canvas.aiming { cursor: crosshair !important; }
 .pc-craft output { display: block; margin: 8px 0; font-variant-numeric: tabular-nums; }
 .pc-prompt.craft-prompt button { pointer-events: auto; min-height: 40px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .pc-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 68px)); gap: 8px; justify-content: center; }
-.pc-cols.gear .pc-grid { grid-template-columns: repeat(6, minmax(0, 64px)); }
-@media (max-width: 620px) { .pc-grid, .pc-cols.gear .pc-grid { grid-template-columns: repeat(6, minmax(0, 60px)); } }
+
+@media (max-width: 620px) { .pc-grid { grid-template-columns: repeat(6, minmax(0, 60px)); } }
 .pc-slot { position: relative; aspect-ratio: 1; background: #fbf4e2; border: 2px solid #c9ad7e; border-radius: 10px; display: grid; place-items: center; cursor: pointer; user-select: none; touch-action: none; }
 .pc-slot svg { width: 72%; height: 72%; filter: drop-shadow(1px 2px 0 rgba(58,30,10,.3)); pointer-events: none; }
 .pc-slot.sel { border-color: var(--edge); box-shadow: 0 0 0 3px var(--lilac); }
@@ -584,6 +686,8 @@ canvas.aiming { cursor: crosshair !important; }
 .pc-tab.on { border-color: var(--edge); background: var(--lilac); color: #fff8ea; }
 .pc-detail { margin-top: 12px; min-height: 64px; background: #fbf4e2; border: 2px dashed #c9ad7e; border-radius: 10px; padding: 10px; display: flex; gap: 12px; align-items: center; }
 .pc-detail .pc-info { font-size: 14px; }
+/* C 裝備畫面：說明欄預留高度，點選物品時面板不會變高、背包格不會跳動（否則雙擊會點歪） */
+.pc-gearbag .pc-detail { min-height: 236px; align-items: flex-start; }
 .pc-empty { color: #9a7a5a; font-size: 14px; padding: 8px; }
 .pc-toast { position: fixed; left: 50%; top: 70px; transform: translateX(-50%); z-index: 40; background: var(--paper); border: 2px solid var(--edge); border-radius: 10px;
   padding: 7px 16px; font-weight: 700; box-shadow: 0 3px 0 #b99a6a, 0 8px 16px rgba(58,36,18,.3); pointer-events: none; animation: pc-toast 2.4s ease forwards; }
@@ -692,6 +796,7 @@ canvas.aiming { cursor: crosshair !important; }
 @keyframes pc-warn { to { transform: scale(1.15); } }
 .pc-status { font-size: 12px !important; }
 .pc-status.slow { background: #d6e8ff; } .pc-status.poison { background: #e6d6f0; } .pc-status.stink { background: #e8dcb0; }
+.pc-mobile .pc-magic-toggle { right: max(16px, env(safe-area-inset-right)); bottom: 132px; }
 .pc-magic-toggle { position: fixed; right: 10px; bottom: 82px; z-index: 23; pointer-events: auto; }
 
 .pc-veil.research { padding:10px 15px 96px; }
@@ -773,6 +878,7 @@ canvas.aiming { cursor: crosshair !important; }
 .pc-pickup { position: fixed; z-index: 22; transform: translate(-50%, -100%); display: flex; align-items: center; gap: 6px; background: var(--paper); border: 2px solid var(--edge); border-radius: 9px; padding: 3px 9px; font-size: 13px; pointer-events: none; white-space: nowrap; }
 .pc-pickup .ico svg { width: 22px; height: 22px; } .pc-pickup .key { background: #fff8ea; border: 1.5px solid var(--ink); border-radius: 5px; padding: 0 5px; font-weight: 800; }
 .pc-discard { margin-top: 10px; padding: 10px; border: 2px dashed #c9ad7e; border-radius: 10px; background: #fbf4e2; } .pc-discard .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; } .pc-discard input { width: 70px; font: inherit; } .pc-discard .warn { margin-top: 8px; color: #8a3a3a; font-weight: 700; }
+.pc-discard [data-dc="ok"] { touch-action: manipulation; }
 .pc-wheel-host { position: fixed; inset: 0; z-index: 26; pointer-events: none; } .pc-wheel-host > * { pointer-events: auto; }
 .pc-wheel-fallback { transform: translate(-50%, -50%); display: grid; grid-template-columns: repeat(4, auto); gap: 6px; background: rgba(58,40,30,.5); padding: 10px; border-radius: 14px; color: #fff; }
 .pc-wheel-fallback .pc-wheel-slot { padding: 6px 8px; border-radius: 8px; background: rgba(58,40,30,.5); } .pc-wheel-fallback .pc-wheel-slot.sel { background: rgba(240,200,80,.95); color: #3a2412; }
@@ -834,7 +940,7 @@ canvas.aiming { cursor: crosshair !important; }
 .pc-ledger { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 18px; align-items: start; }
 /* 題目區自己捲動，計算機一直留在右邊看得到的地方 */
 .pc-ledger .paper { max-height: calc(100vh - 250px); overflow-y: auto; overscroll-behavior: contain; }
-.pc-ledger .calc { position: sticky; top: 0; }
+.pc-ledger .calc { position:sticky;top:0;box-shadow:3px 5px 0 #58443255,inset 0 1px 0 #fff2d0;border-color:#8e694d }
 @media (max-width: 760px) { .pc-ledger { grid-template-columns: minmax(0, 1fr); } .pc-ledger .paper { max-height: 42vh; } .pc-ledger .calc { position: sticky; bottom: 0; top: auto; padding: 8px; } .pc-ledger .keys { gap: 5px; margin-top: 6px; } .pc-ledger .keys button { padding: 4px 0; font-size: 16px; } .pc-ledger .chint { display: none; } }
 @media (max-height: 700px) { .pc-ledger .calc { padding: 8px; } .pc-ledger .keys { gap: 5px; margin-top: 6px; } .pc-ledger .keys button { padding: 4px 0; font-size: 16px; } .pc-ledger .disp { font-size: 21px; } .pc-ledger .chint { display: none; } }
 .pc-ledger .modes { display: inline-flex; gap: 4px; margin-right: 6px; }
@@ -849,7 +955,7 @@ canvas.aiming { cursor: crosshair !important; }
 .pc-ledger .line.bad input.kin { border-color: #c8453a; }
 .pc-ledger .paper { background: repeating-linear-gradient(0deg, #fffdf4 0 31px, #d8e4f0 31px 32px), #fffdf4; border: 2px solid #c9ad7e; border-radius: 6px; padding: 14px 16px 12px 46px; position: relative;
   box-shadow: 3px 5px 0 rgba(90,58,42,.25); }
-.pc-ledger .paper::before { content: ''; position: absolute; left: 32px; top: 0; bottom: 0; width: 2px; background: #e8a0a0; }
+.pc-ledger .paper::before { content:'';position:absolute;left:19px;top:0;bottom:0;width:15px;border-right:1px solid #bd7a75;background:radial-gradient(circle at 4px 8px,#a48366 1.5px,#0000 3px) repeat-y 0 0/12px 32px;pointer-events:none }
 .pc-ledger .ptitle { font-weight: 800; font-size: 16px; letter-spacing: .1em; margin-bottom: 8px; color: #4a2e1e; }
 .pc-ledger .line { padding: 6px 0 8px; border-bottom: 1px dashed #c9b89a; }
 .pc-ledger .line .qq { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
@@ -934,12 +1040,35 @@ canvas.aiming { cursor: crosshair !important; }
 .pc-cook .plate { text-align: center; font-size: 13px; color: #6a4a32; }
 .pc-cook .plate .dish { width: 96px; height: 64px; border-radius: 50%; background: radial-gradient(ellipse, #fffdf4 0 55%, #e8dcc4 56% 70%, #fffdf4 71%); border: 2px solid #c9ad7e; position: relative; }
 .pc-cook .plate.done .dish { border-color: #3f8a4a; }
+.pc-cook .plate .dish {background:radial-gradient(ellipse,#fffcf1 61%,#ced9bb 63%,#f8e6c7 70%);box-shadow:1px 4px 0 #4b29254d}
+.pc-cook .plate .t {background:linear-gradient(140deg,#f3c271,#c98239);box-shadow:inset 0 0 0 3px #f8d8937d,1px 3px 0 #5a392c48}
+.pc-cook .plate .e i {background:radial-gradient(circle at 35% 25%,#ffeab0,#f8ae30 52%,#c87628)}
+.pc-towel .memo {background:repeating-linear-gradient(#fff1d9 0 23px,#cdae853d 23px 24px);box-shadow:2px 4px 0 #52352430}
+.pc-craft canvas {border:2px solid #8a635e;box-shadow:3px 5px 0 #4d352740}
+.pc-veil:has(.pc-cols.gear) .pc-panel {width:min(980px,97vw)}
 .pc-cook .plate .t { position: absolute; left: 14px; top: 14px; width: 34px; height: 32px; border-radius: 10px 10px 4px 4px; background: #d08a3e; border: 2px solid #7a4a22; }
 .pc-cook .plate .t.ok { background: #9a5a26; }
 .pc-cook .plate .e { position: absolute; left: 46px; top: 16px; width: 38px; height: 30px; border-radius: 48% 52% 44% 56%; background: #fbfaf4; border: 1px solid #c8b890; }
 .pc-cook .plate .e.ok { background: #f0d8a8; }
 .pc-cook .plate .e i { position: absolute; left: 12px; top: 8px; width: 13px; height: 13px; border-radius: 50%; background: #f2a82a; }
 .pc-cook .msg { grid-column: 1 / -1; text-align: center; font-weight: 700; color: #5a3a2a; min-height: 1.4em; }
+.pc-shopjob { display:grid; gap:10px; width:min(100%, 34rem); margin:auto; color:#5a3a2a; }
+.pc-shopjob p { margin:0; overflow-wrap:anywhere; }
+.pc-shopjob button { min-height:42px; touch-action:manipulation; white-space:normal; }
+.pc-shopjob button[data-job="hold"], .pc-jobpad { touch-action:none; user-select:none; }
+.pc-shopjob button[aria-pressed="true"] { outline:2px solid #855b38; }
+.pc-shopjob progress { width:100%; accent-color:#95683f; }
+.pc-jobpad { display:block; width:min(100%, 320px); margin:auto; background:#eedbbd; border:1px solid #aa855e; border-radius:6px; }
+.pc-joborder { min-height:1.5em; text-align:center; font-size:1.25rem; }
+.pc-jobactions { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; }
+.pc-jobheat { height:36px; position:relative; border-radius:4px; background:linear-gradient(90deg,#652820,#ed542f,#fec65b); }
+.pc-jobheat span { position:absolute; inset:5px auto 5px 4px; width:20px; border:1px solid #4f3529; }
+.pc-jobheat i { position:absolute; top:2px; bottom:2px; border:2px solid #fff3cb; }
+.pc-jobheat b { position:absolute; top:0; height:100%; border-left:3px solid #372820; }
+.pc-jobgrid { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); width:min(100%, 300px); margin:auto; position:relative; background:#ead7b6; }
+.pc-jobgrid :is(button,span) { display:grid; place-items:center; aspect-ratio:1; min-height:0; padding:0; border:1px solid #ae8962; position:relative; }
+.pc-jobgrid svg { position:absolute; width:100%; height:100%; z-index:1; pointer-events:none; }
+.pc-jobgrid polyline { fill:none; stroke:#e1a01c; stroke-width:.1; }
 /* 任務清單（Q） */
 .pc-log .q { background: #fbf4e2; border: 2px solid #c9ad7e; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
 .pc-log .q h3 { margin: 2px 0 4px; font-size: 16px; }
@@ -1137,11 +1266,15 @@ const cleanMagic = (magic) => {
   return m;
 };
 const learned = (magic, id) => !!spellOf(id) && magic.records[id]?.mastered === true;
-const KEYS = { bag: 'KeyB', gear: 'KeyC', research: 'KeyK', log: 'KeyQ', journal: 'KeyJ' };
-const KEY_LABELS = { bag: '背包', gear: '裝備', research: '魔法研究', log: '任務', journal: '圖鑑' };
+const KEYS = { abilities: 'KeyF', bag: 'KeyB', gear: 'KeyC', research: 'KeyK', log: 'KeyQ', journal: 'KeyJ' };
+const KEY_LABELS = { abilities: '能力點數', bag: '背包', gear: '裝備', research: '魔法研究', log: '任務', journal: '圖鑑' };
 const keyAllowed = (code) => typeof code === 'string' && /^Key[A-Z]$/.test(code) && !['KeyW','KeyA','KeyS','KeyD','KeyE','KeyR'].includes(code);
 const cleanKeys = (keys) => {
   const out = Object.fromEntries(Object.entries(KEYS).map(([k,d]) => [k, keyAllowed(keys?.[k]) ? keys[k] : d]));
+  if (!keyAllowed(keys?.abilities)) {
+    const occupied = new Set(Object.keys(out).filter((k) => k !== 'abilities').map((k) => out[k]));
+    out.abilities = ['KeyF','KeyG','KeyH','KeyV','KeyZ','KeyX','KeyT'].find((key) => !occupied.has(key));
+  }
   return new Set(Object.values(out)).size === Object.keys(KEYS).length ? out : { ...KEYS };
 };
 function recordPossessions(st) {
@@ -1151,7 +1284,27 @@ function recordPossessions(st) {
   }
   if (st.dimensionBox) st.journal.item.dimensionBox = true;
 }
-const SAVE_VERSION = 9;
+const ABILITIES = {
+  STR: ['力量', '近戰物理攻擊'], DEX: ['敏捷', '遠程物理攻擊、暴擊率'],
+  INT: ['智力', '魔法攻擊'], VIT: ['體質', '最大生命、物理防禦'],
+  SPI: ['精神', '最大專注、魔法防禦'], END: ['耐力', '衝刺時間、體力恢復'],
+};
+const levelXP = (level) => 50 * level * (level - 1);
+const levelOf = (xp) => Math.min(100, Math.floor((1 + Math.sqrt(1 + xp * .08)) / 2));
+const earnedPoints = (xp) => (levelOf(xp) - 1) * 5;
+const freePoints = (p) => earnedPoints(p.xp) - Object.values(p.alloc).reduce((a, b) => a + b, 0);
+function cleanProgress(value) {
+  const xp = Number.isSafeInteger(value?.xp) ? Math.max(0, Math.min(levelXP(100), value.xp)) : 0;
+  let left = earnedPoints(xp);
+  const alloc = Object.fromEntries(Object.keys(ABILITIES).map((key) => {
+    const input = value?.alloc?.[key];
+    const points = Number.isSafeInteger(input) ? Math.max(0, Math.min(left, input)) : 0;
+    left -= points;
+    return [key, points];
+  }));
+  return { xp, alloc };
+}
+const SAVE_VERSION = 13;
 const MIGRATIONS = [
   { to: 2, note: '更新第 1 階段：玩家設定（文書模式、腳步聲音量）', run: (st) => { st.settings = { docMode: 'hand', stepVol: 0.5, ...(st.settings || {}) }; } },
   { to: 3, note: '更新第 2 階段：時間倍率 12（日期、時間、租期、任務原樣保留）、死亡與復活、最後到訪城鎮', run: (st) => { st.lastTown = st.lastTown || '風鈴鎮'; st.revive = st.revive || null; } },
@@ -1188,6 +1341,11 @@ const MIGRATIONS = [
   { to: 9, note: '自由組合研究，舊實驗次數保留為首次發現的素材折抵', run: (st) => {
     st.magic = { ...freshMagic(), ...st.magic, combinations: [] };
   } },
+  { to: 10, note: '角色等級與能力點數', run: (st) => { st.progress = cleanProgress(st.progress); } },
+  // 主線劇情：更新前的存檔標記為 legacy，已達成的教學依既有紀錄跳過；金錢、裝備、魔法、姓名、天生屬性都不動
+  { to: 11, note: '主線劇情系統（第一章）', run: (st) => { st.story = freshStory(true); } },
+  { to: 12, note: '統一居民好感度與送禮紀錄', run: (st) => { st.residents = cleanResidents(null,st); } },
+  { to: 13, note: '加入店家委託進度', run: (st) => { st.shopJobs ??= {}; } },
 ];
 // 1～9 快捷欄可放的東西（第 04 節）：已學會的魔法、食品、藥水類；魔石、裝備、素材不可放
 const HOT_TYPES = ['food', 'potion'];
@@ -1197,7 +1355,7 @@ const GROUND = { life: { foe: 180, boss: 600, drop: 180 }, blink: 10, pickWidths
 const cleanGround = (list) => (Array.isArray(list) ? list : []).filter((g) => g && Object.hasOwn(ITEMS, g.id) && Number.isSafeInteger(g.n) && g.n > 0
   && Number.isFinite(g.x) && Number.isFinite(g.z) && Number.isFinite(g.expires) && g.expires > Date.now() && typeof g.map === 'string' && typeof g.uid === 'string');
 const npcFresh = () => ({ affinity: 0, met: false, chatDay: 0, buyDay: 0 });
-const fresh = () => ({ saveVersion: SAVE_VERSION, magic: freshMagic(), lastTown: '風鈴鎮', revive: null, money: 30000, hp: 80, bag: [{ id: 'bread', n: 2 }, { id: 'apple', n: 3 }], mailbox: [], gear: Object.fromEntries(GEAR_KEYS.map((k) => [k, null])), kills: 0, dimensionBox: false, claimed: {}, journal: { monster: {}, item: {} },
+const fresh = () => ({ saveVersion: SAVE_VERSION, residents:cleanResidents(null), side:{}, shopJobs:{}, progress: cleanProgress(null), magic: freshMagic(), lastTown: '風鈴鎮', revive: null, money: 30000, hp: 80, bag: [{ id: 'bread', n: 2 }, { id: 'apple', n: 3 }], mailbox: [], gear: Object.fromEntries(GEAR_KEYS.map((k) => [k, null])), kills: 0, dimensionBox: false, claimed: {}, journal: { monster: {}, item: {} },
   guild: { reg: false, name: '', pts: 0 }, quests: {}, done: {}, board: null, lodging: null, rosanna: { trust: 0, talkDay: 0, chatDay: 0, seen: [] }, npc: Object.fromEntries(Object.keys(SHOP_NPC).map((k) => [k, npcFresh()])), settings: { docMode: 'hand', stepVol: 0.5, magicVol: 0.6, keys: { ...KEYS } }, clock: { day: 1, min: 8 * 60 + 30 }, hot: ['bread', 'apple', null, null, null, null, null, null, null], ground: [] });
 export function parseSave(raw, backup = () => {}) {
     const s = JSON.parse(raw), v0 = s?.saveVersion ?? 1;
@@ -1214,6 +1372,7 @@ export function parseSave(raw, backup = () => {}) {
     const st = { ...fresh(), ...s, bag: s.bag.filter((e) => e && Object.hasOwn(ITEMS, e.id) && Number.isSafeInteger(e.n) && e.n > 0), gear: { ...fresh().gear, ...(s.gear || {}) }, guild: { ...fresh().guild, ...(s.guild || {}) }, quests: s.quests || {} };
     // 舊版任務（沒有每日內容）：清掉，改用每天更新的公佈欄
     for (const [k, q] of Object.entries(st.quests)) if (!q || !q.def) delete st.quests[k];
+    st.progress = cleanProgress(st.progress);
     st.clock = { ...fresh().clock, ...(s.clock || {}) }; st.done = s.done || {};
     st.rosanna = { ...fresh().rosanna, ...(s.rosanna || {}) }; st.lodging = s.lodging || null;
     st.settings = { ...fresh().settings, ...(s.settings || {}) };   // 玩家設定（文書模式、腳步聲音量）：舊存檔沒有就用預設值
@@ -1239,6 +1398,13 @@ export function parseSave(raw, backup = () => {}) {
       }
     }
     st.dimensionBox = st.dimensionBox === true;
+    st.residents = cleanResidents(st.residents);
+    for (const [id, quest] of Object.entries(st.quests)) {
+      if (quest.s === 'active' && DORMANT_REQUESTS.has(quest.def?.tpl)) quest.s = 'paused';
+    }
+    if (st.board) st.board.list = st.board.list.filter(q => !DORMANT_REQUESTS.has(q.tpl));
+    st.side = Object.fromEntries(Object.entries(st.side || {}).filter(([id,value])=>(Object.hasOwn(SIDE_QUESTS,id)||Object.hasOwn(EXPLORATIONS,id)||id.startsWith('affinity_')&&Object.hasOwn(AFFINITY_SCENES,id.slice(9)))&&['battle','escort','active','ready','done'].includes(value)));
+    st.story = cleanStory(v0 < 11 ? st.story : s.story, true);   // 沒有劇情資料的存檔一律視為既有玩家（legacy）
     st.saveVersion = SAVE_VERSION;
     st.settings.keys = cleanKeys(st.settings.keys);
     st.journal = { monster: { ...st.journal?.monster }, item: { ...st.journal?.item } };
@@ -1248,7 +1414,7 @@ export function parseSave(raw, backup = () => {}) {
       const id = s.hot?.[i];
       return hotAllowed(st.magic, id) ? id : s.hot ? null : fresh().hot[i];   // 魔石、裝備、素材：只解除快捷配置，背包裡的物品不動
     });
-    st.ground = cleanGround(s.ground);                              // 地面物品：過期的不再讀入（到期時間是原始時間，不會延長）
+    st.ground = cleanGround(s.ground).map(g => g.map === 'outdoor' && g.x < -96 ? {...g,x:-74,z:-21} : g);                              // 地面物品：過期的不再讀入（到期時間是原始時間，不會延長）
     st.npc = Object.fromEntries(Object.keys(SHOP_NPC).map((k) => [k, { ...npcFresh(), ...((st.npc || {})[k] || {}) }]));   // 店員資料：缺的欄位補預設
     // 裝備格整理：只留九個位置，每格是 {id, q} 或 null；不存在的物品或放錯位置的東西退回背包（放不下就進暫存區），不會消失
     st.mailbox = Array.isArray(st.mailbox) ? st.mailbox.filter((e) => ITEMS[e.id]) : [];
@@ -1285,9 +1451,17 @@ function load() {
       delete st.gold; delete st.equip; save(st); return st;
     }
   } catch (e) { /* 沒有舊存檔 */ }
-  return fresh();
+  // 測試專用：?nostory 用更新前的新角色（舊有的回歸測試從這個狀態開始），主線視為既有玩家
+  if (/[?&]nostory\b/.test(location.search)) return { ...fresh(), story: freshStory(true) };
+  return newGame();
+}
+// 全新角色（劇情系統.txt 第四節）：第 1 天 06:00、3 金幣、沒有武器與額外防具、尚未登記、沒有魔法；食物由瑪芮在開場送
+function newGame() {
+  const st = fresh();
+  return { ...st, clock: { day: 1, min: 6 * 60 }, money: 30000, bag: [], hot: Array(9).fill(null), story: freshStory(false) };
 }
 function save(st) { try { localStorage.setItem(SAVE, JSON.stringify(st)); } catch (e) { /* 無痕模式等 */ } }
+const escHTML = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // ---- 主程式 ---------------------------------------------------------------------------------------------------------
 // H：harness；world：{ go(to), show(h, on, delay), dust[], herbs[], inside }；inter：互動點 [{ kind, x, z, y, r, label, ... }]
@@ -1297,20 +1471,25 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const THREE = H.THREE;
   const st = load();
   recordPossessions(st);
+  // 測試專用 ?nostory：舊有的回歸測試比主線早寫，第一章視為已完成，劇情不介入
+  if (/[?&]nostory\b/.test(location.search)) { for (const e of CHAPTER1.events) st.story.done[e.id] ??= 0; st.story.chapters[CHAPTER1.id] ??= 0; }
+  // 主線劇情（lib/story.js）：真正的引擎在介面都建好之後才建立（見「主線劇情」一節），這之前用空殼
+  let story = { talk: () => null, signal() {}, tick() {}, status: () => null, main: () => null, isDone: () => true };
   let dying = false, safeUntil = 0, deathInfo = null;              // 死亡流程狀態（倒下中／復活保護到期時間／結算資料）
   let clock = 0;                                                   // 戰鬥時鐘（秒，真實時間）：攻擊間隔、異常狀態、加持
   const buffs = { haste: 0, hasteMul: 1, wind: false, guard: 0, guardDef: 0 };   // 魔石的暫時加持（到期時間用 clock）
   let aiming = null;                                               // 正在瞄準施放的魔石 { id }
-  let preparing = null, focus = MAGIC.focusMax, focusRegenAt = 0;
+  let preparing = null, focus = MAGIC.focusMax + st.progress.alloc.SPI * 2, focusRegenAt = 0;
   const spellCooldowns = {};
   const style = document.createElement('style'); style.textContent = CSS; document.head.appendChild(style);
   const root = document.createElement('div'); root.className = 'pc-ui'; document.body.appendChild(root);
+  watchLanguage(root);
   const capture = new URLSearchParams(location.search).has('capture');
   const keyText = (action) => st.settings.keys[action].slice(3);
   root.innerHTML = `
     <div class="pc-hud"><div class="pc-chip" id="pc-clock"></div><div class="pc-chip" id="pc-moneychip"></div>
       <div class="pc-chip">HP <span class="pc-hp"><i id="pc-hpbar"></i></span><span id="pc-hpn" style="font-size:13px"></span></div>
-      <div class="pc-chip" style="font-size:13px">攻擊 <span id="pc-atk"></span>　防禦 <span id="pc-def"></span></div><span id="pc-stat" style="display:contents"></span></div>
+      <div class="pc-chip pc-level-chip"><b id="pc-level"></b><span id="pc-exp" class="pc-exp" role="progressbar" aria-label="升級經驗" aria-valuemin="0"><i id="pc-exp-fill"></i></span><span id="pc-exp-text"></span></div><span id="pc-stat" style="display:contents"></span></div>
     <div class="pc-track" id="pc-track"></div>
     <button class="pc-gearbtn pc-chip" id="pc-gearbtn" title="設定（腳步聲音量等）">⚙</button>
     <div class="pc-keys pc-chip"><span class="pc-kbd">左鍵</span>攻擊 <span class="pc-kbd">Shift</span>奔跑 <span class="pc-kbd" data-key-label="bag">${keyText('bag')}</span>背包 <span class="pc-kbd" data-key-label="gear">${keyText('gear')}</span>裝備 <span class="pc-kbd" data-key-label="log">${keyText('log')}</span>任務 <span class="pc-kbd">E</span>互動／拾取 <span class="pc-kbd" data-key-label="journal">${keyText('journal')}</span>圖鑑</div>
@@ -1340,11 +1519,28 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const stats = () => {
     const s = { ...BASE };
     for (const k of GEAR_KEYS) { const g = st.gear[k]; if (g && ITEMS[g.id]) for (const p of STAT_KEYS) s[p] += itemStat(g.id, g.q, p); }
-    if (buffs.guard > clock) s.def += buffs.guardDef;
+    const { STR, DEX, INT, VIT, SPI, END } = st.progress.alloc;
+    s.atk += gid('weapon') && ITEMS[gid('weapon')].ranged ? DEX : STR;
+    s.crit = Math.min(.35, DEX * .004);
+    s.mag += INT;
+    s.hp += VIT * 4;
+    const guard = buffs.guard > clock ? buffs.guardDef : 0;
+    s.magicDef = s.def + guard + Math.floor(SPI / 2);
+    s.def += guard + Math.floor(VIT / 2);
+    s.focus = MAGIC.focusMax + SPI * 2;
+    s.endurance = END;
     s.fireResist = GEAR_KEYS.reduce((total, k) => total + (MAGIC.fireResist[gid(k)] || 0), 0);
     return s;
   };
   const maxHP = () => stats().hp;
+  const maxFocus = () => MAGIC.focusMax + st.progress.alloc.SPI * 2;
+  const addXP = (amount) => {
+    const before = levelOf(st.progress.xp);
+    st.progress.xp = Math.min(levelXP(100), st.progress.xp + amount);
+    const level = levelOf(st.progress.xp);
+    if (level > before) toast(`升到 Lv.${level}・獲得 ${(level - before) * 5} 點自由能力`);
+  };
+  const resetCost = () => levelOf(st.progress.xp) * 10000;
   const sellPrice = (id) => Math.max(1, Math.floor(ITEMS[id].price * SELL_RATE));
   const toast = (msg) => { const t = document.createElement('div'); t.className = 'pc-toast'; t.textContent = msg; root.appendChild(t); setTimeout(() => t.remove(), 2500); };
   const count = (id) => st.bag.filter((e) => e.id === id).reduce((s, e) => s + e.n, 0);
@@ -1386,10 +1582,22 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   };
   // 背景分頁或睡眠造成的長間隔，超過單幀上限的部分視為暫停。
   const advanceWorldTime = (elapsed) => addClockMinutes(Math.min(elapsed, TIME.maxFrameSeconds) * GAME_MIN_PER_SEC);
+  const slimeQuest = () => guildActives().find((q) => q.def.tpl === 'slime');
+  const tutorialPosting = (d) => d.tpl==='slime'&&!st.story.legacy&&!Object.hasOwn(st.story.done,'MS01_07')&&!st.done.slime;
+  const guildSlotCount = () => guildActives().filter(q=>!tutorialPosting(q.def)).length;
   const refreshBoard = () => {
-    if (st.board && st.board.day === st.clock.day) return;
-    st.board = { day: st.clock.day, list: postingsFor(st.clock.day, st.done, rankOf(st.guild.pts), st.claimed, Object.values(st.quests).filter((q) => q.s === 'active').map((q) => q.def.tpl)) };
-    for (const [k, q] of Object.entries(st.quests)) if (q.s === 'done') delete st.quests[k];   // 清理舊版已領取的任務紀錄
+    const day = st.clock.day;
+    if (st.board?.day !== day) {
+      st.board = { day, list: postingsFor(day, st.done, rankOf(st.guild.pts), st.claimed, guildActives().map((q) => q.def.tpl)) };
+      for (const [k, q] of Object.entries(st.quests)) if (q.s === 'done') delete st.quests[k];   // 清理舊版已領取的任務紀錄
+    }
+    if (!st.guild.reg || Object.hasOwn(st.story.chapters, 1) || st.done.slime || slimeQuest() ||
+        st.board.list.some((q) => q.tpl === 'slime' && !st.quests[q.id])) return;
+    // 主線需要時可略過每日抽選與冷卻，沿用同日原模板的要求與報酬。
+    let id = `slime-${day}-story`;
+    while (st.quests[id] || st.board.list.some((q) => q.id === id)) id += '-補';
+    st.board.list.push({ tpl: 'slime', ...QUEST_TPL.slime(qrng(day * 104729 + 7)), day, id });
+    save(st);
   };
   if (st.board?.day !== st.clock.day) { refreshBoard(); save(st); }
   const updateKeyHints = () => {
@@ -1401,9 +1609,17 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     const s = stats(); st.hp = Math.min(st.hp, s.hp);
     $('pc-moneychip').innerHTML = moneyHTML(st.money);
     $('pc-hpbar').style.width = (st.hp / s.hp * 100) + '%'; $('pc-hpn').textContent = `${st.hp}/${s.hp}`;
-    $('pc-atk').textContent = s.atk + (s.mag && gid('weapon') && ITEMS[gid('weapon')].magic ? `+${s.mag}` : ''); $('pc-def').textContent = s.def;
+    const level = levelOf(st.progress.xp), capped = level === 100;
+    const total = capped ? 1 : levelXP(level + 1) - levelXP(level);
+    const current = capped ? 1 : st.progress.xp - levelXP(level);
+    $('pc-level').textContent = `Lv. ${level}`;
+    $('pc-exp').setAttribute('aria-valuemax', total);
+    $('pc-exp').setAttribute('aria-valuenow', current);
+    $('pc-exp-fill').style.width = (current / total * 100) + '%';
+    $('pc-exp-text').textContent = capped ? '已滿級' : `${current}/${total}`;
     renderHot(); renderStatus();
-    $('pc-track').innerHTML = actives().map((q) => { const [a, b] = progress(q), r = a >= b, d = q.def; const step = d.goal.docs && !q.checkin && !r ? '　→ 先到櫃台報到' : ''; return `<div class="t ${r ? 'ready' : ''}"><span class="pc-tag" style="background:${QTYPE[d.type]}">${d.type}</span>${d.title}　${a}/${b}${r ? (d.inn ? '　✔ 回旅館櫃台報告' : '　✔ 回公會報告') : step}</div>`; }).join('');
+    const ms = st.story.track ? story.status() : null, cur = ms && !ms.done ? ms.current : null;
+    $('pc-track').innerHTML = (cur ? `<div class="t story"><span class="pc-tag" style="background:#7a4a78">主線</span>${escHTML(t(cur.title))} · ${escHTML(t(cur.objective))}</div>` : '') + actives().map((q) => { const [a, b] = progress(q), r = a >= b, d = q.def; const step = d.goal.docs && !q.checkin && !r ? '　→ 先到櫃台報到' : ''; return `<div class="t ${r ? 'ready' : ''}"><span class="pc-tag" style="background:${QTYPE[d.type]}">${d.type}</span>${d.title}　${a}/${b}${r ? (d.inn ? '　✔ 回旅館櫃台報告' : '　✔ 回公會報告') : step}</div>`; }).join('');
     renderClock();
   };
   const commit = () => { recordPossessions(st); save(st); hud(); reRender(); };
@@ -1461,6 +1677,9 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const deliverMailbox = () => { if (!st.mailbox || !st.mailbox.length) return 0; let moved = 0; st.mailbox = st.mailbox.filter((e) => { const { n = 1, ...p } = e; if (addEntry(p, n)) { moved += n; return false; } return true; }); if (moved) toast(`暫存區的 ${moved} 件物品放回背包了`); return moved; };
   const grantRewards = (d) => {
     st.money += d.reward.money;
+    if(d.once) residentGain(d.inn?'rosanna':'erin',25);
+    else residentWork(d.inn?'rosanna':'erin');
+    addXP(d.inn ? 55 : 85);
     let stored = false;
     for (const id of d.reward.items || []) {
       if (add(id)) continue;
@@ -1588,8 +1807,16 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     return { materials, fee: Math.round(RESEARCH.fee[spell.rank - 1] * talent.fee),
       initXP: Math.round(capXP() * talent.initXP) };
   };
+  const teachingRecipes = [['e:風', 'm:moonHerb'], ['s:herbPull', 'm:windFeather']].map(([a, b]) => findRecipe(a, b));
+  const teachingResearch = () => st.story.flags.ms08_teaching && !story.isDone('MS01_08') && !learned(st.magic, 'basketWind');
+  const teachingRecipe = () => teachingRecipes[learned(st.magic, 'herbPull') ? 1 : 0];
   function researchPreview(a, b) {
     if (!researchHas(a) || !researchHas(b)) return { kind: 'blocked', reason: '請放入兩張已取得的卡片。' };
+    const r = findRecipe(a, b);
+    if (teachingResearch() && r !== teachingRecipe()) {
+      const goal = teachingRecipe().id === 'herbPull' ? '風元素＋月露薄荷' : '微風採集＋風靈羽';
+      return { kind: 'blocked', reason: `請先試試「${goal}」。這次未消耗素材或費用。` };
+    }
     if (a === b && a.startsWith('m:') && count(a.slice(2)) < 2) return { kind: 'blocked', reason: '背包中沒有第二份素材。' };
     if (a === b && a.startsWith('s:')) {
       const id = a.slice(2), key = pairKey(a, b), xp = spellRecord(id).xp;
@@ -1597,7 +1824,6 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       if (st.magic.combinations.includes(key) || after === xp) return { kind: 'known', key, id, reason: '這項術式已校準，或熟練度已達上限。' };
       return { kind: 'refine', key, id, xp: after - xp, fee: Math.round(RESEARCH.refineFee * talentOf(SPELLS[id].element).fee) };
     }
-    const r = findRecipe(a, b);
     if (!r) {
       const key = pairKey(a, b, !!findRecipe(b, a)?.ordered);
       const clue = st.magic.failedCombinations[key];
@@ -1606,7 +1832,9 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     const { id } = r, key = pairKey(r.a, r.b, r.ordered);
     if (st.magic.combinations.includes(key)) return { kind: 'known', key, id, reason: '已記在研究筆記中，未消耗任何物品。' };
     if (learned(st.magic, id)) return { kind: 'recorded', key, id, fee: 0, reason: '已掌握這項魔法，將這條路徑補記進筆記。' };
-    return { kind: 'discovery', key, id, ...recipeCosts(r) };
+    const costs = recipeCosts(r);
+    if (teachingResearch()) costs.fee = 0;
+    return { kind: 'discovery', key, id, ...costs };
   }
   function combineResearch(a, b) {
     const result = researchPreview(a, b);
@@ -1729,7 +1957,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       <details><summary>擅長屬性・${st.magic.talents.join('、')}</summary>
         <p>首次失敗收 ${moneyText(RESEARCH.failedFee)}，重試已記錄的組合免費。發現時才消耗投入的素材。初／中／高階工費分別為 ${RESEARCH.fee.map(moneyText).join('、')}，校準工費 ${moneyText(RESEARCH.refineFee)}（皆為基礎值）。</p>
         <p>擅長消耗 1 倍素材與費用，初始熟練度 10。其他屬性消耗 2 倍素材與 1.5 倍費用，初始熟練度 0。擅長施法熟練成長 150%、魔力消耗 85%、傷害 110%。</p>
-        ${!st.magic.talentsChosen && canStudy() ? `<div class="pc-magic-actions">${st.magic.talents.map((e, i) =>
+        ${!st.magic.talentsChosen && canStudy() && st.story.legacy ? `<div class="pc-magic-actions">${st.magic.talents.map((e, i) =>
           `<label>擅長 ${i + 1} <select data-talent>${options(e)}</select></label>`).join('')}
           <button class="pc-btn" data-talent-confirm>確認兩種擅長屬性</button></div>` : ''}
       </details>
@@ -1763,6 +1991,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   function researchView() {
     return `<div class="pc-magic-panel"><div class="pc-head"><h2>✧ 魔法研究筆記</h2><button class="pc-close" data-act="close">關閉 <span class="pc-kbd" data-key-label="research">${keyText('research')}</span></button></div>
       <div class="pc-magic-tabs" role="tablist"><button class="pc-btn ${researchTab === 'study' ? '' : 'alt'}" data-research-page="study">研究</button><button class="pc-btn ${researchTab === 'config' ? '' : 'alt'}" data-research-page="config">魔法配置</button></div>
+      ${teachingResearch() ? `<p class="pc-desc">研究教學・${teachingRecipe().id === 'herbPull' ? '風元素＋月露薄荷＝微風採集' : '微風採集＋風靈羽＝兜風採集'}（工費已補助）</p>` : ''}
       ${researchTab === 'study' ? `<details class="pc-rhelp"><summary>操作說明</summary><p>拖曳桌面卡可重新擺放，拖出桌面即可移除。點列表卡可放上桌面，再點另一張卡即可組合。</p>
       <p>按數字鍵或長按 Tab 選擇魔法。短按左鍵普攻，長按 ${MAGIC.holdThreshold} 秒開始詠唱，完成後放開施放。</p></details>` : ''}
       ${researchTab === 'config' ? researchConfigView() : researchStudyView()}</div>`;
@@ -1788,7 +2017,6 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     const s = spellOf(id);
     if (!s || !learned(st.magic, id)) return '尚未掌握這項魔法';
     if (mode || dying || !H.hero || status.stun > clock) return '現在無法施法';
-    if (world.inside) return '請到室外施放';
     const remaining = (spellCooldowns[id] || 0) - clock;
     if (remaining > 0) return `「${s.name}」冷卻中，還需 ${remaining.toFixed(1)} 秒`;
     return focus < spellCost(id) ? `魔力不足（需要 ${spellCost(id)}）` : '';
@@ -1862,7 +2090,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     if (!preparing) return;
     if (dying || status.stun > clock) { stopCharge(); return; }
     if (!preparing.charging) return;
-    if (mode || world.inside) { stopCharge(); return; }
+    if (mode) { stopCharge(); return; }                    // 室內也能施法（2026-12-04 起）
     if (running) { stopCharge('奔跑中斷了詠唱（沒有消耗）'); return; }
     const s = SPELLS[preparing.id], p = proficiency(preparing.id), hp = H.hero.group.position;
     preparing.t = Math.min(p.charge, preparing.t + dt);       // 有效詠唱時間最多算到要求的詠唱時間
@@ -1870,7 +2098,9 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     if (progress >= 1 && !preparing.ready) { preparing.ready = true; FX().ready(s.element, castPoint()); }
     if (preparing.aim) {                                  // 面向游標那一側
       const R = camRight(), side = Math.sign((preparing.aim.x - hp.x) * R.x + (preparing.aim.z - hp.z) * R.z);
-      if (side) { flipSide = side; flipUntil = clock + 0.15; }
+      aimHeading = Math.atan2(preparing.aim.x - hp.x, preparing.aim.z - hp.z);
+      if (side) flipSide = side;
+      flipUntil = clock + 0.15;
     }
     FX().charge({ spellId: preparing.id, element: s.element, hero: { x: hp.x, y: hp.y, z: hp.z }, hand: castPoint(), showProgress: p.charge > 0,
       aim: preparing.aim && { x: preparing.aim.x, z: preparing.aim.z }, progress, ready: preparing.ready });
@@ -1941,7 +2171,10 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     if (reason) return { ok: false, reason };
     const s = SPELLS[id], hp = H.hero.group.position;
     if (!target || !Number.isFinite(target.x) || !Number.isFinite(target.z)) return { ok: false, reason: '請把游標移到地面上' };
-    if (s.kind === 'heal' && st.hp >= maxHP()) return { ok: false, reason: '生命已滿（沒有消耗）。' };
+    if (s.kind === 'heal' && st.hp >= maxHP()) {
+      story.signal('spell', { id, kind: s.kind, tried: true, landed: 0, to: target, map: mapKey() });   // 主線教學：生命全滿時完成詠唱即算練習（不扣血、不消耗）
+      return { ok: false, reason: '生命已滿（沒有消耗）。' };
+    }
     if (s.kind === 'ward' && ward.until > clock && ward.hp > s.power) return { ok: false, reason: '身上的護衣仍較牢固（沒有消耗）。' };
     let dist = distanceTo(hp, target), to = { x: target.x, z: target.z };
     if (dist > s.range) { to = { x: hp.x + (target.x - hp.x) / dist * s.range, z: hp.z + (target.z - hp.z) / dist * s.range }; dist = s.range; }   // 游標太遠：往同方向飛到射程盡頭
@@ -1955,7 +2188,10 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     renderFocus();
     const travel = travelOf(s, dist), dir = new THREE.Vector3(to.x - hp.x, 0, to.z - hp.z);
     if (dir.lengthSq() < 1e-6) dir.copy(camRight()); dir.normalize();
-    const R = camRight(), side = Math.sign(dir.x * R.x + dir.z * R.z); if (side) { flipSide = side; flipUntil = clock + 0.4; }
+    const R = camRight(), side = Math.sign(dir.x * R.x + dir.z * R.z);
+    aimHeading = Math.atan2(dir.x, dir.z);
+    if (side) flipSide = side;
+    flipUntil = clock + 0.4;
     if (swing) fxList.push({ t: 0, dur: 0.3, update: (k) => { swing.rotation.z = -Math.sin(Math.min(1, k) * Math.PI) * 0.25; } });
     FX().cast({ spellId: id, element: s.element, from: castPoint(), to, travel, radius: s.radius, kind: s.kind, variant: s.icon, push: s.effect === 'knock' });
     pendingSpells.push({ id, at: clock + travel, to, dir, from: { x: hp.x, z: hp.z }, map: mapKey(), damage: spellDamage(id), pulse: 0, credited: false });
@@ -1973,11 +2209,13 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       kind: s.kind, pulse: p.pulse, variant: s.icon });
     trackFx(spellFxEvents, { id: p.id, pulse: p.pulse, kind: s.kind || 'area', push: s.effect === 'knock',
       dir: { x: p.dir.x, z: p.dir.z } });
-    let landed = 0;
+    let landed = 0, practice = false;
     if (s.kind === 'gather') {
       if (p.map !== mapKey()) return;
       const herb = !world.inside && inter.find((it) => it.kind === 'herb' && herbOK[it.i] && distanceTo(it, p.to) <= s.radius);
+      const pinwheels = count('practicePinwheel');
       landed = Number(!!herb && collectHerb(herb)) + collectDrops(p.to, s.radius);
+      practice = count('practicePinwheel') > pinwheels;
     } else if (s.kind === 'heal') {
       const hp = st.hp;
       st.hp = Math.min(maxHP(), hp + s.power);
@@ -2016,6 +2254,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
         chainLightning(p.id, seed, direct, p.damage, impactHit);
       }
     }
+    if (!p.pulse) story.signal('spell', { id: p.id, kind: s.kind, to: p.to, map: p.map, landed, practice });   // 主線教學：施法落點、是否命中／採集成功
     if (s.kind === 'pulse' && p.pulse < 2) pendingSpells.push({
       ...p, at: clock + RESEARCH.pulseGap, pulse: p.pulse + 1, credited: p.credited || landed > 0,
     });
@@ -2033,18 +2272,27 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const spellChip = $('pc-spellchip');
   const renderSpellChip = () => {
     const id = preparing?.id;
-    if (!id) { spellChip.className = 'pc-spellchip none'; spellChip.innerHTML = '<span class="ico"></span><b class="nm">未選擇魔法</b><span class="cd"></span>'; return; }
+    if (!id) { spellChip.className = 'pc-spellchip none'; setMarkup(spellChip, '<span class="ico"></span><b class="nm">未選擇魔法</b><span class="cd"></span>'); return; }
     const left = Math.max(0, (spellCooldowns[id] || 0) - clock);
     spellChip.className = 'pc-spellchip' + (left > 0 ? ' cooling' : '');
     const html = `<span class="ico">${spellIcon(id)}</span><b class="nm">${SPELLS[id].name}</b><span class="cd">${left > 0 ? left.toFixed(1) + 's' : ''}</span>`;
-    if (spellChip.innerHTML !== html) spellChip.innerHTML = html;
+    setMarkup(spellChip, html);
   };
-  const buy = (id) => { if (!Object.hasOwn(ITEMS, id)) return; const it = ITEMS[id];
+  // 次元道具箱：賽洛斐爾的「艾爾維亞城的進貨」（好感 2 心）之後才上架；已經綁定的舊存檔照常顯示「已綁定」
+  const stockVisible = (id) => id !== 'dimensionBox' || st.dimensionBox || st.side.imports === 'done';
+  const buy = (id) => { if (!Object.hasOwn(ITEMS, id) || id === 'storyCloak') return; const it = ITEMS[id];
     if (id === 'dimensionBox') {
-      if (shopKey !== 'stone' || mode !== 'shop' || insideShop() !== 'stone' || !shopOpen('stone') || st.dimensionBox || st.money < it.price) return false;
+      if (!stockVisible(id) || shopKey !== 'stone' || mode !== 'shop' || insideShop() !== 'stone' || !shopOpen('stone') || st.dimensionBox || st.money < it.price) return false;
       st.money -= it.price; st.dimensionBox = true; shopBought('stone'); deliverMailbox(); commit(); toast('次元道具箱已永久綁定'); return true;
     }
-    if (st.money < it.price) return toast('錢不夠喔…'); if (!add(id)) return toast('背包滿了！'); st.money -= it.price; toast(`買了「${it.name}」（${moneyText(it.price)}）`); if (mode === 'shop' && shopKey) shopBought(shopKey); commit(); };
+    const fromWeaponShop = mode === 'shop' && shopKey === 'weapon' && insideShop() === 'weapon';
+    if (st.money < it.price) return toast(fromWeaponShop ? '德坎：「錢不夠就先去接點委託，武器又不會長腿跑掉。」' : '錢不夠喔…');
+    if (!add(id)) return toast('背包滿了！');
+    st.money -= it.price; toast(`買了「${it.name}」（${moneyText(it.price)}）`);
+    if (mode === 'shop' && shopKey) shopBought(shopKey);
+    commit();
+    if (fromWeaponShop && it.type === 'weapon') story.signal('buy', id);
+  };
   const sell = (id) => { if (remove(id)) { st.money += sellPrice(id); toast(`賣掉「${ITEMS[id].name}」+${moneyText(sellPrice(id))}`); commit(); } };
 
   // ---- 面板畫面 -----------------------------------------------------------------------------------------------------
@@ -2053,9 +2301,9 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     const sh = SHOPS[shopKey];
     const [h0, h1] = HOURS[sh.hours];
     return `<div class="pc-head"><h2>${sh.name}</h2><div class="pc-say">${npcName(shopKey)}：「${SHOP_NPC[shopKey].hello}」<small style="display:block;opacity:.7">營業時間 ${hhmm(h0)}～${hhmm(h1)}</small></div>${moneyHTML(st.money)}<button class="pc-close" data-act="close">關閉 <span class="pc-kbd">E</span></button></div>
-      <div class="pc-cols"><div><p class="pc-sub">商品</p><div class="pc-list">${sh.stock.map((id) => { const it = ITEMS[id]; return `
+      <div class="pc-cols"><div><p class="pc-sub">商品</p><div class="pc-list">${sh.stock.filter(stockVisible).map((id) => { const it = ITEMS[id]; return `
         <div class="pc-row"><div class="pc-ico">${iconSVG(it)}</div><div class="pc-info"><div class="pc-name">${it.name}${statTxt(it)}</div><div class="pc-desc">${it.desc}</div></div>
-        ${moneyHTML(it.price)}<button class="pc-btn" data-act="buy" data-id="${id}" ${(st.money < it.price || (id === 'dimensionBox' && st.dimensionBox)) ? 'disabled' : ''}>${id === 'dimensionBox' && st.dimensionBox ? '已綁定' : '購買'}</button></div>`; }).join('')}</div></div>
+        ${moneyHTML(it.price)}<button class="pc-btn" data-act="buy" data-id="${id}" ${((st.money < it.price && (shopKey !== 'weapon' || story.isDone('MS01_06_OPTIONAL'))) || (id === 'dimensionBox' && st.dimensionBox)) ? 'disabled' : ''}>${id === 'dimensionBox' && st.dimensionBox ? '已綁定' : '購買'}</button></div>`; }).join('')}</div></div>
       <div><p class="pc-sub">賣出（${sh.buys.map((t) => TYPE_NAME[t]).join('、')}，半價收購）　勾選後可以一次賣很多</p>${sellView(sh)}</div></div>`;
   }
   // 多選賣出：每種東西一個勾選框和數量，底下顯示合計，一次賣掉
@@ -2133,15 +2381,41 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     return `<div class="pc-head"><h2>背包</h2><div class="pc-say">${st.bag.length}/${st.dimensionBox ? '無上限' : SLOTS} 格　·　按 <span class="pc-kbd" data-key-label="gear">${keyText('gear')}</span> 打開裝備欄</div>${moneyHTML(st.money)}<button class="pc-close" data-act="close">關閉 <span class="pc-kbd" data-key-label="bag">${keyText('bag')}</span></button></div>
       ${tabs()}<div class="pc-bagdrop" data-drop="bag"><div class="pc-grid">${bagCells(bagTab)}</div></div><div class="pc-detail">${detail()}</div>${discard && st.bag[discard.i] ? discardHTML() : ''}`;
   }
+  function abilityView() {
+    const p = st.progress, level = levelOf(p.xp), available = freePoints(p);
+    return `<div class="pc-head"><h2>冒險者能力</h2><button class="pc-close" data-act="close">關閉 <span class="pc-kbd">${keyText('abilities')}</span></button></div>
+      <div class="pc-level"><b>Lv. ${level}</b><span>${level === 100 ? '等級已滿' : `經驗 ${p.xp - levelXP(level)}／${levelXP(level + 1) - levelXP(level)}`}</span><strong>可分配 ${available} 點</strong></div>
+      <div class="pc-abilities">${Object.entries(ABILITIES).map(([key, [name, help]]) =>
+        `<div><span><strong>${name} <small>${key}</small></strong><small>${help}</small></span><b>${p.alloc[key]}</b><button class="pc-btn" data-ability="${key}" aria-label="增加${name}" ${available ? '' : 'disabled'}>＋</button></div>`).join('')}</div>
+      <button class="pc-btn alt" data-respec ${st.money >= resetCost() && Object.values(p.alloc).some(Boolean) ? '' : 'disabled'}>重製點數・${moneyText(resetCost())}</button>`;
+  }
+  panel.addEventListener('click', (event) => {
+    if (mode === 'gear' && event.target.closest('[data-open-abilities]')) { open('abilities'); return; }
+    if (mode !== 'abilities') return;
+    const key = event.target.closest('[data-ability]')?.dataset.ability;
+    if (key && Object.hasOwn(ABILITIES, key) && freePoints(st.progress) > 0) {
+      st.progress.alloc[key]++;
+    } else if (event.target.closest('[data-respec]') && st.money >= resetCost() && Object.values(st.progress.alloc).some(Boolean)) {
+      if (!window.confirm(`花費 ${moneyText(resetCost())} 重製所有已分配點數？`)) return;
+      st.money -= resetCost();
+      st.progress = cleanProgress({ xp: st.progress.xp });
+      st.hp = Math.min(st.hp, maxHP());
+      focus = Math.min(focus, maxFocus());
+    } else return;
+    commit();
+    renderFocus();
+  });
   function gearView() {
     const s = stats(), plus = (k) => s[k] - BASE[k] ? `<span class="plus">(+${s[k] - BASE[k]})</span>` : '';
     const slot = ([k, label], col, row) => { const g = st.gear[k], it = g && ITEMS[g.id]; return `<div class="pc-gslot ${it ? 'full' : ''}" style="grid-column:${col};grid-row:${row}" data-gear="${k}" title="${it ? `${it.name}${g.q && g.q !== '標準' ? `（${g.q}）` : ''}　${statLine(g.id, g.q)}（雙擊卸下）` : label + '（空）'}">${it ? iconSVG(it) : ''}<span class="lab">${label}</span></div>`; };
     const w = gid('weapon') && ITEMS[gid('weapon')];
     const left = GEAR.slice(0, 4).map((g, r) => slot(g, 1, r + 1)).join(''), right = GEAR.slice(4).map((g, r) => slot(g, 3, r + 1)).join('');
     return `<div class="pc-head"><h2>裝備</h2><div class="pc-say">雙擊背包物品或拖到對應的格子就能裝備；雙擊或拖回背包可卸下。</div><button class="pc-close" data-act="close">關閉 <span class="pc-kbd" data-key-label="gear">${keyText('gear')}</span></button></div>
-      <div class="pc-cols gear"><div>
-        <div class="pc-doll">${left}<div class="pc-portrait"><img src="${portraits.hero || ''}" alt="主角" draggable="false"></div>${right}</div>
-        <div class="pc-stats">
+      <div class="pc-cols gear"><div class="pc-gearpaper"><p class="pc-sub">裝備欄</p>
+        <div class="pc-doll">${left}<div class="pc-portrait"><img src="${portraits.hero || ''}" alt="主角" draggable="false"></div>${right}</div></div>
+        <div class="pc-stats"><p class="pc-sub">冒險者能力值</p>
+          <div class="r"><span>角色等級</span><b>Lv. ${levelOf(st.progress.xp)}</b></div>
+          <button class="pc-btn alt" data-open-abilities>分配能力點數（${freePoints(st.progress)}）</button>
           <div class="r"><span>冒險者</span><b>${st.guild.reg ? `${st.guild.name}（等級 ${rankOf(st.guild.pts)}）` : '尚未登記'}</b></div>
           <div class="r"><span>HP</span><b>${st.hp} / ${s.hp}${plus('hp')}</b></div>
           <div class="r"><span>攻擊</span><b>${s.atk}${plus('atk')}</b></div>
@@ -2151,13 +2425,13 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
           <div class="r"><span>武器</span><b>${w ? w.name + (w.ranged ? '（遠程）' : w.magic ? '（魔法）' : '') : '空手'}</b></div>
           <div class="r"><span>擊倒魔物</span><b>${st.kills}</b></div>
           <div class="r"><span>錢包</span><b>${moneyHTML(st.money)}</b></div>
-        </div></div>
-        <div><p class="pc-sub">背包</p>${tabs()}<div class="pc-bagdrop" data-drop="bag"><div class="pc-grid">${bagCells(bagTab)}</div></div><div class="pc-detail">${detail()}</div>${discard ? discardHTML() : ''}</div>
+        </div>
+        <div class="pc-gearbag"><p class="pc-sub">背包</p>${tabs()}<div class="pc-bagdrop" data-drop="bag"><div class="pc-grid">${bagCells(bagTab)}</div></div><div class="pc-detail">${detail()}</div>${discard ? discardHTML() : ''}</div>
       </div>`;
   }
   function boardView() {
     refreshBoard();
-    const g = st.guild, active = guildActives().length;
+    const g = st.guild, active = guildSlotCount();
     const card = g.reg ? `<div class="pc-card"><div class="rk">${rankOf(g.pts)}</div><div><b>冒險者卡片　${g.name}</b><br>完成委託 ${g.pts} 件　·　進行中 ${active}/${BOARD.maxActive}</div></div>`
       : `<div class="pc-card"><div class="rk" style="background:#9a8a7a">?</div><div><b>還沒有冒險者卡片</b><br>接受委託前，請先到櫃台找艾琳登記成為冒險者。</div></div>`;
     // 每張委託單的樣子：用 id 當種子的固定亂數，每次打開公布欄都長得一樣（角度小，不影響閱讀與點擊）
@@ -2170,25 +2444,108 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
         style: `--r:${((r() - 0.5) * 4).toFixed(2)}deg;--dy:${Math.round(r() * 16 - 4)}px;--tone:${tones[Math.floor(r() * tones.length)]};--stain:${(0.06 + r() * 0.16).toFixed(2)};--sx:${Math.round(20 + r() * 60)}%;--sy:${Math.round(15 + r() * 60)}%;--px:${Math.round(30 + r() * 40)}%;--crease:${Math.round(95 + r() * 60)}deg` };
     };
     // today's postings first, then the ones she took on earlier days (still on her list)
-    const today = st.board.list, older = guildActives().filter((q) => !today.some((p) => p.id === q.def.id)).map((q) => q.def);
+    const today = st.board.list.filter((q) => st.quests[q.id]?.s === 'active' ||
+      (meetsQuestRank(q, rankOf(g.pts)) && (q.tpl !== 'slime' || !slimeQuest())));
+    const older = guildActives().filter((q) => !today.some((p) => p.id === q.def.id)).map((q) => q.def);
     return `<div class="pc-head"><h2>任務公佈欄</h2><div class="pc-say">第 ${st.clock.day} 天的委託　·　每天 0:00 換新　·　討伐、採集、勞動、文書處理、調查</div><button class="pc-close" data-act="close">關閉 <span class="pc-kbd">E</span></button></div>
       ${card}<div class="pc-board">${[...today, ...older].map((d, i) => {
         const q = st.quests[d.id], [a, b] = q ? progress(q) : [0, 1];
         let act;
         if (q && q.s === 'active') act = a >= b ? `<span class="st">可以回報了！到櫃台找艾琳</span>` : `<span class="st">進行中 ${a}/${b}</span><button class="pc-btn alt" data-act="drop" data-q="${d.id}">放棄</button>`;
         else if (q && q.s === 'done') act = `<span class="st">已完成 ✔</span>`;
-        else act = `<span></span><button class="pc-btn" data-act="take" data-q="${d.id}" ${!g.reg || active >= BOARD.maxActive ? 'disabled' : ''}>接受委託</button>`;
+        else act = `<span></span><button class="pc-btn" data-act="take" data-q="${d.id}" ${!g.reg || (active >= BOARD.maxActive && !tutorialPosting(d)) ? 'disabled' : ''}>接受委託</button>`;
         const look = noteLook(d.id);
         return `<div class="pc-note ${look.cls} ${d.boss ? 'boss' : ''} ${q && q.s === 'done' ? 'done' : ''}" style="${look.style}">${d.boss ? '<div class="seal" title="高危險委託">危</div>' : ''}<span class="pc-tag" style="background:${QTYPE[d.type]}">${d.type}</span>${d.day !== st.clock.day ? `<span class="pc-tag" style="background:#8a7a6a">第 ${d.day} 天</span>` : ''}
-          ${d.boss ? `<span class="danger">⚠ 高危險・建議 ${d.minRank} 級以上</span>` : ''}<h3>${d.title}</h3><div class="cl">委託人：${d.client}</div><p>${d.desc}</p>
+          ${questRank(d) ? `<span class="danger">${d.boss ? '⚠ 高危險・' : ''}${questRank(d)} 級以上</span>` : ''}<h3>${d.title}</h3><div class="cl">委託人：${d.client}</div><p>${d.desc}</p>
           <div class="rw">報酬：${moneyHTML(d.reward.money)}${(d.reward.items || []).map((id) => `＋${ITEMS[id].name}`).join('')}</div><div class="act">${act}</div></div>`;
       }).join('')}</div>`;
   }
-  const journalGroups = { monster: '魔物', plant: '植物', item: '道具', magic: '魔法' };
-  const journalData = { magic: SPELLS, monster: { ...FOES, ...BOSS_DEF }, plant: { moonHerb: ITEMS.moonHerb },
+  const npcProfiles = {
+    erin: { name:'艾琳', personality:'親切細心、穩重，偶爾俏皮', habit:'思考時用筆輕敲下巴', likes:'蜂蜜餅乾、花茶、漂亮的文具', dislikes:'帳目不符、不守時、逞強' },
+    rosanna: { name:'露珊娜', personality:'內向怕生，熟悉後會撒嬌和開玩笑', habit:'緊張時捏裙襬，在抽屜藏青草', likes:'新鮮牧草、花草、甜食', dislikes:'雷聲、苦味、毛髮濕掉、突然被摸耳朵' },
+    weapon: { name:'德坎', personality:'豪爽直率，講究鍛造品質', habit:'聽敲擊聲檢查刀刃', likes:'好鋼料、炭烤肉串', dislikes:'偷工減料、沒保養的武器' },
+    food: { name:'瑪芮', personality:'熱心健談、愛操心', habit:'總會多烤一小籃麵包', likes:'新鮮蘋果、一起吃飯', dislikes:'浪費食物、空腹出遠門' },
+    stone: { name:'賽洛斐爾', personality:'冷靜斯文，對研磨精度要求高', habit:'用同一角度檢查每面晶石', likes:'高純度魔石、研究筆記', dislikes:'砂痕、混放的礦石' },
+    tailor: { name:'妮珂', personality:'活潑手巧，擅長搭配布料', habit:'量尺寸時會用耳朵夾住裁縫粉筆', likes:'柔軟布料、花紋緞帶', dislikes:'剪歪的布、打結的線' },
+  };
+  const heartsOf = (id) => st.residents[id].points / 100;
+  const heartsHTML = (id) => `<span class="pc-hearts pc-heart-grid" aria-label="${heartsOf(id)}／10">${Array.from({length:10},(_,i)=>`<i style="--heart:${Math.min(100,Math.max(0,st.residents[id].points-i*100))}%">♥</i>`).join('')}</span>`;
+  // 回傳實際增加的點數（好感已滿時為 0），呼叫端據此決定要不要冒好感愛心
+  const residentGain = (id,n) => {
+    const r=st.residents[id], before=r.points;
+    r.points=Math.min(1000,Math.max(0,r.points+n));
+    return r.points-before;
+  };
+  // 回報類的好感（探索、店家委託、好感劇情）：真的有加分才在那位居民頭頂冒愛心
+  const affinityReward = (id,n) => { const gained=residentGain(id,n); if (gained>0) world.emote?.(id,'affinity',1.5); return gained; };
+  const jobText = shopJobText;
+  const shopPay = () => 8000 + rankIdx(rankOf(st.guild.pts)) * 1400;
+  const shopJobs = createShopJobs({
+    state: st,
+    here: () => insideShop(),
+    open: (shop) => shopOpen(shop),
+    shopHours: (shop) => shopHours(shop),
+    now: worldMin,
+    tier: () => rankIdx(rankOf(st.guild.pts)),
+    save: () => save(st),
+    reward: (shop, excellent) => {
+      st.money += shopPay();
+      addXP(55);
+      affinityReward(shop, excellent ? 12 : 8);
+      commit();
+    },
+  });
+  let shopJobUnmount = null;
+  function openShopJob(shop, id) {
+    open('shopjob', shop);
+    if (mode !== 'shopjob') return;
+    panel.dataset.job = id;
+    panel.innerHTML = `<header class="pc-head"><h2>${shopJobs.title(id)}</h2><button class="pc-close" data-act="close">${t('關閉')}</button></header>`;
+    shopJobUnmount = shopJobs.mount(panel, shop, id);
+  }
+  function shopJobTalk(shop) {
+    const pending = shopJobs.list(shop);
+    const choices = pending.map(id => [`${shopJobs.title(id)} · ${shopJobs.status(id)}`, () => {
+      const job = st.shopJobs[id];
+      if (job.stage === 'ready') {
+        const pay = shopPay();
+        if (!shopJobs.report(shop, id)) return null;
+        return [residentLine(shop, shopJobs.result(shop, id, job)), SYS(`${t('任務完成')} · ${moneyText(pay)} · XP +55`)];
+      }
+      if (job.stage === 'failed' && shopJobs.retry(shop, id)) return [residentLine(shop, shopJobs.result(shop, id, job)), residentLine(shop, shopJobs.speech(id)), SYS(shopJobs.status(id))];
+      return [SYS(shopJobs.status(id))];
+    }]);
+    for (const id of shopJobs.offers(shop)) {
+      if (pending.includes(id) || st.shopJobs[id]?.paid === st.clock.day || !shopJobs.hours(shop, id)) continue;
+      choices.push([`${shopJobs.title(id)} · ${moneyText(shopPay())}`, () => {
+        if (!shopJobs.begin(shop, id)) return null;
+        return [residentLine(shop, shopJobs.speech(id)), SYS(shopJobs.status(id))];
+      }]);
+    }
+    choices.push([t('稍後再說'), () => null]);
+    return [residentLine(shop, jobText('店家委託|Shop jobs|店の依頼'), { choices })];
+  }
+  const residentChat = (id) => {
+    const r=st.residents[id];
+    if(r.chatDay===st.clock.day)return;
+    r.chatDay=st.clock.day;
+    residentGain(id,3);
+    const item=Object.keys(RESIDENTS[id].gifts).find(item=>ITEMS[item]&&!r.known[item]);
+    save(st);
+    return item;
+  };
+  const residentWork = (id, points=10) => {
+    const r=st.residents[id];
+    if(r.workDay!==st.clock.day){r.workDay=st.clock.day;r.work=0;}
+    const n=Math.min(points,30-r.work);
+    r.work+=n;
+    residentGain(id,n);
+  };
+  const journalGroups = { npc: '人物', monster: '魔物', plant: '植物', item: '道具', magic: '魔法' };
+  const journalData = { npc: npcProfiles, magic: SPELLS, monster: { ...FOES, ...BOSS_DEF }, plant: { moonHerb: ITEMS.moonHerb },
     item: Object.fromEntries(Object.entries(ITEMS).filter(([id]) => id !== 'moonHerb')) };
   let journalTab = 'monster', journalIndex = 0;
-  const known = (cat, id) => cat === 'magic' ? learned(st.magic, id) : (cat === 'monster' ? st.journal.monster : st.journal.item)[id] === true;
+  const known = (cat, id) => cat === 'npc' ? true : cat === 'magic' ? learned(st.magic, id) : (cat === 'monster' ? st.journal.monster : st.journal.item)[id] === true;
   const monsterArt = {
     blue: ['slime_blue'], teal: ['slime_teal'], metal: ['slime_metal'], spirit: ['spirit_front'],
     baby: ['baby'], bear: ['bear_calm', 'bear_rage'], king: ['journal_king'], spider: ['spider'],
@@ -2196,7 +2553,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const monsterNotes = {
     blue: { danger: '低', area: '風鈴鎮周邊草地', habitat: '森林、草原及河湖邊', desc: '最常見的史萊姆，靠吸收水分維持身體。黏液會拖慢腳步。' },
     teal: { danger: '中', area: '東邊月光草原、風之祠及迷夢森林', habitat: '潮濕林地與草原', desc: '藍綠色凝膠會分泌酸液，接觸時會腐蝕皮膚與裝備。' },
-    metal: { danger: '中至高', area: '西邊森林風之祠、紫晶礦坑周邊', habitat: '潮濕洞窟與礦脈周邊', desc: '吸收金屬後形成鏡面外皮，會發射帶毒的水銀彈。' },
+    metal: { danger: '中至高', area: '西邊森林風之祠', habitat: '潮濕洞窟與礦脈周邊', desc: '吸收金屬後形成鏡面外皮，會發射帶毒的水銀彈。' },
     spirit: { danger: '低', area: '風鈴鎮廣場噴泉附近', habitat: '森林、花田、山丘與風口', desc: '風元素凝成的小精靈，喜愛花香和清脆聲響，常成對或成群嬉戲。' },
     baby: { danger: 'C 級', area: '甲蟲平原', habitat: '溫暖森林、丘陵及農地周邊', desc: '圓滾滾的小甲蟲會把有機廢棄物和泥土揉成臭彈，受侵擾時便投彈反擊。' },
     bear: { habitat: '森林', desc: '平常嗜睡而溫和，遭驚擾便膨大暴走，以利爪和土彈攻擊。熟睡時較容易受傷。' },
@@ -2226,7 +2583,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     return silhouettes.get(src);
   }
   function renderJournalSilhouettes() {
-    if (journalTab === 'magic') return;
+    if (journalTab === 'magic' || journalTab === 'npc') return;
     const [id, entry] = Object.entries(journalData[journalTab])[journalIndex];
     if (known(journalTab, id)) return;
     const sources = journalTab === 'monster' ? monsterArt[id].map((name) => `./assets/${name}.png`) :
@@ -2236,20 +2593,37 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
         .catch(() => silhouettes.delete(sources[i]));
     });
   }
+  const npcPortrait = (id) => portraits[id] || portraits['shop_' + id];
+  const journalThumb = (cat, id, entry) => {
+    if (!known(cat, id)) return '<span aria-hidden="true">？</span>';
+    if (cat === 'npc') return `<img src="${npcPortrait(id)}" alt="">`;
+    if (cat === 'monster') return `<img src="./assets/journal_thumb_${id}.png" alt="">`;
+    return cat === 'magic' ? spellIcon(id) : iconSVG(entry);
+  };
+  const discoveredBy = (id) => {
+    const keys = st.magic.combinations.filter((key) => findRecipe(...key.split(/[+>]/))?.id === id);
+    return keys.length ? keys.map((key) => key.split(/[+>]/).map(researchName).join(key.includes('>') ? ' → ' : ' ＋ ')).join('；')
+      : '沒有已保存的首次研究組合';
+  };
   function journalView() {
     const list = Object.entries(journalData[journalTab]);
     const [id, entry] = list[journalIndex] || list[0];
     const unlocked = known(journalTab, id), monster = journalTab === 'monster';
-    const art = journalTab === 'magic' ? (unlocked ? researchGlyph('s:' + id) : '<span class="pc-runknown" aria-hidden="true">？</span>') : unlocked && !monster ? iconSVG(entry) : (monster ? monsterArt[id] : [null]).map((name, i) =>
+    const art = journalTab === 'npc' ? `<img src="${npcPortrait(id)}" alt="${entry.name}">` : journalTab === 'magic' ? (unlocked ? researchGlyph('s:' + id) : '<span class="pc-runknown" aria-hidden="true">？</span>') : unlocked && !monster ? iconSVG(entry) : (monster ? monsterArt[id] : [null]).map((name, i) =>
       unlocked ? `<img src="./assets/${name}.png" alt="${entry.name}${id === 'bear' ? (i ? '（暴走）' : '（熟睡）') : ''}" draggable="false">` :
         '<img alt="未解鎖" draggable="false">').join('');
     const note = monster ? monsterNotes[id] : null;
     const weakness = monster && (entry.weakTo ||
       Object.keys(MAGIC.counters).find((element) => MAGIC.counters[element] === entry.element &&
         elementMul(element, entry.element) > 1));
-    const fields = journalTab === 'magic' ? [['施法', spellDetails(id)]] : monster ? [
+    const fields = journalTab === 'npc' ? [
+      ['種族',RESIDENTS[id].race],['職業',RESIDENTS[id].job],['好感度',heartsHTML(id)],
+      ['關係',relationStage(st.residents[id].points)],['今日贈禮',st.residents[id].giftDay===st.clock.day?'已贈送':'尚未贈送'],
+      ['個性', entry.personality], ['習慣', entry.habit],
+      ...Object.entries(GIFT).map(([kind,[title]])=>[title,Object.entries(st.residents[id].known).filter(([item,value])=>ITEMS[item]&&value===kind).map(([item])=>ITEMS[item].name).join('、')||'尚未發現']),
+    ] : journalTab === 'magic' ? [['施法', spellDetails(id)], ['研究組合', discoveredBy(id)]] : monster ? [
       ['屬性', entry.element], ['危險等級', note.danger || entry.rank + ' 級'],
-      ['活動區域', `${note.area || entry.area}（棲息：${note.habitat}）`],
+      ['活動區域', ['baby','king','spider'].includes(id) ? '本版本暫停出現' : `${note.area || entry.area}（棲息：${note.habitat}）`],
       ['弱點', weakness ? weakness + '屬性' : '目前無屬性弱點'],
       ['攻擊', entry.shot || [...(entry.ai?.melee.map((a) => a.name) || []),
         ...(entry.ai?.ranged.attacks.map((a) => ({ dirt: '土彈', barrage: '火土糞彈', spit: '電網', field: '雷網領域' })[a]) || [])].join('、')],
@@ -2273,7 +2647,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     return `<div class="pc-journal"><div class="pc-head"><h2>冒險者圖鑑</h2><button class="pc-close" data-act="close">關閉 <span class="pc-kbd">${keyText('journal')}</span></button></div>
       <nav class="pc-tabs">${Object.entries(journalGroups).map(([k,v]) => `<button class="pc-tab ${k === journalTab ? 'on' : ''}" data-journal-tab="${k}">${v}</button>`).join('')}</nav>
       <p>${journalGroups[journalTab]}　${list.filter(([k]) => known(journalTab, k)).length}／${list.length}</p>
-      <div class="pc-journal-spread"><div class="pc-journal-list">${list.map(([k,v], i) => `<button class="pc-btn alt" aria-pressed="${i === journalIndex}">${known(journalTab,k) ? v.name : '？？？'}</button>`).join('')}</div>
+      <div class="pc-journal-spread"><div class="pc-journal-list">${list.map(([k,v], i) => `<button class="pc-btn alt" aria-pressed="${i === journalIndex}"><span class="pc-jthumb">${journalThumb(journalTab,k,v)}</span><span>${known(journalTab,k) ? v.name : '？？？'}</span></button>`).join('')}</div>
       <div class="pc-journal-spine" aria-hidden="true"></div><article class="pc-journal-page"><figure class="${monster ? 'monster' : ''}">${art}</figure>
         <h3>${unlocked ? entry.name : '？？？'}</h3>${unlocked ? `${description ? `<p>${description}</p>` : ''}<dl>${fields.filter(([, v]) => v).map(([k,v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>` : ''}</article></div></div>`;
   }
@@ -2299,6 +2673,11 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     }
     else if (mode === 'craft') renderCraft();
     else if (mode === 'shop') panel.innerHTML = shopView(); else if (mode === 'bag') panel.innerHTML = bagView();
+    else if (mode === 'gift') panel.innerHTML = giftView();
+    else if (mode === 'touch-magic') panel.innerHTML = `<div class="pc-head"><h2>技能</h2><button class="pc-close" data-act="close">關閉</button></div><div class="pc-touch-spells">${Object.keys(SPELLS).filter(id=>learned(st.magic,id)).map(id=>`<button class="pc-btn alt" data-touch-spell="${id}">${spellIcon(id)}${SPELLS[id].name}</button>`).join('') || '<p>尚未習得技能。</p>'}</div>`;
+    else if (mode === 'abilities') panel.innerHTML = abilityView();
+    else if (mode === 'register') panel.innerHTML = registerView();
+    else if (mode === 'chapter') panel.innerHTML = '<div class="pc-chapter-finish" role="status"><h2>第一章　來自異鄉的旅人</h2><p>已完成</p><p>歡迎來到風鈴鎮。</p></div>';
     else if (mode === 'gear') panel.innerHTML = gearView(); else if (mode === 'board') panel.innerHTML = boardView(); else if (mode === 'log') panel.innerHTML = logView(); else if (mode === 'settings') panel.innerHTML = settingsView(); else if (mode === 'death') panel.innerHTML = deathView();
   }
 
@@ -2322,8 +2701,9 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     const d = st.board.list.find((p) => p.id === id); if (!d) return;
     if (st.quests[id] || (d.once && st.done[d.tpl])) return;
     if (!st.guild.reg) return toast('請先到櫃台登記成為冒險者');
-    if (guildActives().length >= BOARD.maxActive) return toast(`同時最多只能接 ${BOARD.maxActive} 個委託`);
-    if (d.minRank && RANKS.findIndex(([k]) => k === rankOf(st.guild.pts)) < RANKS.findIndex(([k]) => k === d.minRank)) return toast(`這是高危險委託，需要冒險者等級 ${d.minRank} 以上（目前 ${rankOf(st.guild.pts)}）`);
+    if (guildSlotCount() >= BOARD.maxActive && !tutorialPosting(d)) return toast(`同時最多只能接 ${BOARD.maxActive} 個委託`);
+    if (!meetsQuestRank(d, rankOf(st.guild.pts))) return toast(`需要冒險者等級 ${questRank(d)} 以上（目前 ${rankOf(st.guild.pts)}）`);
+    if (d.tpl === 'slime' && slimeQuest()) return;
     st.quests[id] = { def: d, s: 'active', n: 0, found: [], checkin: false, solved: [] };
     toast(d.goal.docs ? `接下委託「${d.title}」——先到櫃台找艾琳報到` : `接下委託「${d.title}」`); syncWorld(); commit();
   };
@@ -2341,6 +2721,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   };
   const turnIn = (q) => {
     const d = q.def;
+    if (st.quests[d.id] !== q || q.s !== 'active') return null;
     if (d.goal.item) remove(d.goal.item, d.goal.n);
     grantRewards(d);
     const r0 = rankOf(st.guild.pts); st.guild.pts++; const r1 = rankOf(st.guild.pts);
@@ -2349,6 +2730,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     if (st.board) st.board.list = st.board.list.filter((q) => q.id !== d.id && q.tpl !== d.tpl);
     delete st.quests[d.id];
     recordPossessions(st); save(st); hud(); syncWorld();
+    story.signal('report', d.tpl);
     return r1 !== r0 ? r1 : null;
   };
 
@@ -2357,22 +2739,39 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const NAMES = { erin: '櫃台 艾琳', hero: () => st.guild.name || '我', sys: '' };
   let talk = null, typing = null;
   const talkEl = $('pc-talk'), txtEl = $('pc-txt'), chEl = $('pc-ch'), porEl = $('pc-por'), whoEl = $('pc-who'), moreEl = $('pc-more');
-  const sayTo = (pages, sticky = false) => { if (!pages || !pages.length) return endTalk(); if (mode && mode !== 'talk') close(); stopCharge(); cancelAim(true); talk = { pages, i: 0, sticky }; mode = 'talk'; talkEl.classList.add('open'); dispatchEvent(new Event('blur')); prompt.style.opacity = 0; showPage(); };
-  const endTalk = () => { talk = null; clearInterval(typing); typing = null; chEl.replaceChildren(); talkEl.classList.remove('open'); if (mode === 'talk') mode = null; };
+  const sayTo = (pages, sticky = false, staff = talk?.staff) => { if (!pages || !pages.length) return endTalk(); if (mode && mode !== 'talk') close(); stopCharge(); cancelAim(true); talk = { pages, i: 0, sticky: sticky || !!talk?.sticky || Boolean(staff?.street), staged: !!talk?.staged || pages.some(page=>page.scene), staff }; mode = 'talk'; talkEl.classList.add('open'); dispatchEvent(new Event('blur')); prompt.style.opacity = 0; showPage(); };
+  let talkDone = null;                                             // 劇情對話結束時的回呼（一段對話只呼叫一次）
+  const endTalk = () => { if(stagingPage){stagingPage=false;director.stop();} world.stageReset?.(); const bear=bosses.find(x=>x.kind==='bear');if(bear?.parts?.calm){bear.parts.calm.visible=bear.state==='calm';bear.parts.rage.visible=bear.state!=='calm';} talk = null; clearInterval(typing); typing = null; chEl.replaceChildren(); talkEl.classList.remove('open'); if (mode === 'talk') mode = null; const f = talkDone; talkDone = null; f?.(); };
+  let stagingPage = false;
   function showPage() {
+    const p=talk.pages[talk.i];
+    if(p.scene){
+      const steps=typeof p.scene==='function'?p.scene():p.scene;
+      stagingPage=true;talkEl.classList.remove('open');
+      const owner=talk;
+      if(director.run(steps,()=>{
+        stagingPage=false;
+        if(talk===owner){talkEl.classList.add('open');drawTalkPage();}
+      }))return;
+      stagingPage=false;talkEl.classList.add('open');
+    }
+    drawTalkPage();
+  }
+  function drawTalkPage() {
     const p = talk.pages[talk.i]; clearInterval(typing);
     const who = p.who || 'erin', name = typeof NAMES[who] === 'function' ? NAMES[who]() : NAMES[who];
     porEl.className = 'por' + (who === 'sys' ? ' none' : ''); porEl.innerHTML = who === 'sys' ? '' : `<img src="${portraits[who] || ''}" alt="">`;
-    whoEl.style.display = name ? '' : 'none'; whoEl.textContent = name; whoEl.style.background = who === 'hero' ? 'var(--lilac)' : 'var(--teal)';
+    whoEl.style.display = name ? '' : 'none'; whoEl.toggleAttribute('data-no-i18n', who === 'hero' && !!st.guild.name); whoEl.textContent = name; whoEl.style.background = who === 'hero' ? 'var(--lilac)' : 'var(--teal)';
     txtEl.className = 'txt' + (who === 'sys' ? ' sys' : ''); chEl.innerHTML = ''; moreEl.style.display = 'none';
-    const full = p.text; let k = 0; txtEl.textContent = '';
+    const full = p.text.split('\n').map(t).join('\n'); let k = 0; txtEl.textContent = '';
     const finish = () => { clearInterval(typing); typing = null; txtEl.textContent = full; afterType(p); };
     talk.finish = finish;
     typing = setInterval(() => { k += 2; txtEl.textContent = full.slice(0, k); if (k >= full.length) finish(); }, 28);
   }
   function afterType(p) {
+    p.onRead?.();
     if (p.choices) {
-      chEl.innerHTML = p.choices.map(([label], i) => `<button data-c="${i}"><b>${i + 1}.</b>${label}</button>`).join('');
+      chEl.innerHTML = p.choices.map(([label], i) => `<button data-c="${i}"><b>${i + 1}.</b>${t(label)}</button>`).join('');
     } else if (p.input) {
       chEl.innerHTML = `<div class="inp"><input id="pc-inp" maxlength="12" value="${p.input.value || ''}" placeholder="${p.input.placeholder || ''}"><button class="pc-btn" data-ok="1">決定</button></div>`;
       const inp = chEl.querySelector('#pc-inp'); inp.focus(); inp.select();
@@ -2382,7 +2781,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const choose = (i) => { const p = talk && talk.pages[talk.i]; if (!p || !p.choices || !p.choices[i]) return; sayTo(p.choices[i][1]()); };
   const submitInput = () => { const p = talk && talk.pages[talk.i]; const v = chEl.querySelector('#pc-inp')?.value.trim(); if (!v) return; sayTo(p.input.ok(v)); };
   const advance = () => {
-    if (!talk) return; const p = talk.pages[talk.i];
+    if (!talk || stagingPage) return; const p = talk.pages[talk.i];
     if (typing) { talk.finish(); return; }
     if (p.choices || p.input) return;
     if (p.then) { sayTo(p.then()); return; }
@@ -2390,12 +2789,13 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   };
   talkEl.addEventListener('click', (e) => { const b = e.target.closest('button[data-c]'); if (b) { choose(+b.dataset.c); return; } if (e.target.closest('[data-ok]')) { submitInput(); return; } if (!e.target.closest('input')) advance(); });
 
-  const E = (text) => ({ who: 'erin', text }), ME = (text) => ({ who: 'hero', text }), SYS = (text) => ({ who: 'sys', text });
+  const E = (text) => ({ who: 'erin', text }), ME = (text) => ({ who: 'hero', text }), SYS = (text, extra) => ({ who: 'sys', text, ...extra });
   // 艾琳的對話樹
   const erinMenu = (greet = null) => {
     const ready = guildActives().filter(isReady), toCheckIn = guildActives().filter((q) => q.def.goal.docs && !q.checkin && !isReady(q));
     const ch = [];
-    if (!st.guild.reg) ch.push(['我想登記成為冒險者', registerTalk]);
+    if (!st.guild.reg && st.story.legacy) ch.push(['我想登記成為冒險者', registerTalk]);   // 新角色由主線「新的身分」登記
+    ch.push(['聊天',()=>residentChatPages('erin')]);
     if (ready.length) ch.push([`回報任務（${ready.length} 件）`, reportTalk]);
     if (toCheckIn.length) ch.push(['我來報到，做帳簿整理的工作', () => checkInTalk(toCheckIn[0])]);
     ch.push(['有什麼工作嗎？', () => [E('委託都貼在右邊的公佈欄上喔！分成五種：討伐、採集、勞動、文書處理和調查。'), E('討伐就是打倒魔物；採集是收集指定的素材；勞動是幫忙出力氣；文書處理要坐下來算帳；調查則是去現場找線索。'),
@@ -2432,7 +2832,9 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       pages.push(E(`「${d.title}」辛苦了！這是報酬。`), SYS(`獲得 ${moneyText(d.reward.money)}${(d.reward.items || []).map((id) => `、${ITEMS[id].name}`).join('')}`));
       if (up) pages.push(SYS(`冒險者等級提升到 ${up}！`), E(`恭喜升上 ${up} 級！越來越可靠了呢～`));
     }
-    pages.push({ ...E('還有其他事嗎？'), then: () => erinMenu('還有什麼事嗎？') });
+    if (story.main()?.id !== 'MS01_07' || !ready.some((q) => q.def.tpl === 'slime')) {
+      pages.push({ ...E('還有其他事嗎？'), then: () => erinMenu('還有什麼事嗎？') });
+    }
     return pages;
   };
   // 帳簿整理：先報到，艾琳把帳簿和魔導計算機放到大廳左邊的桌上
@@ -2442,16 +2844,19 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     { ...E('全部寫完按「交給艾琳檢查」，再回來跟我回報就可以了！'), then: () => { q.checkin = true; save(st); syncWorld(); hud(); return [SYS('（左邊桌上出現了帳簿和計算機）')]; } }];
 
   // ---- 開關介面 -----------------------------------------------------------------------------------------------------
-  const open = (m, key = null) => { if (sleeping || dying) return; stopCharge(); cancelAim(true); endTalk(); discardCraft(); if ((m === 'bag' || m === 'gear') && deliverMailbox()) save(st); mode = m; shopKey = key; selected = -1; discard = null; if (m === 'gear') bagTab = 'all'; panel.scrollTop = 0; sellSel = {}; veil.classList.add('open'); veil.classList.toggle('shop', m === 'shop' || m === 'craft'); veil.classList.toggle('research', m === 'research'); dispatchEvent(new Event('blur')); render(); };
+  const open = (m, key = null) => { if (sleeping || dying) return; if (mode === 'shopjob') close(); stopCharge(); cancelAim(true); endTalk(); discardCraft(); if ((m === 'bag' || m === 'gear') && deliverMailbox()) save(st); mode = m; shopKey = key; selected = -1; discard = null; if (m === 'gear') bagTab = 'all'; panel.scrollTop = 0; sellSel = {}; veil.classList.add('open'); veil.classList.toggle('shop', m === 'shop' || m === 'craft'); veil.classList.toggle('research', m === 'research'); dispatchEvent(new Event('blur')); render(); };
   const close = () => { clearItemDrag(); if (mode === 'research') {
     endResearchDrag(); researchDesk = []; researchSelected = null; researchRecent = []; discovery = null; researchResult = null;
-  } discardCraft(); if (mode === 'talk') { endTalk(); return; } if (mode === 'death') safeUntil = Math.max(safeUntil, clock + DEATH.safeSeconds); mode = null; binding = null; ledger = null; towel = null; cook = null; discard = null; veil.classList.remove('open', 'shop', 'research'); panel.innerHTML = ''; };
+  } shopJobUnmount?.(); shopJobUnmount = null; delete panel.dataset.job; discardCraft(); if (mode === 'talk') { endTalk(); return; } if (mode === 'death') safeUntil = Math.max(safeUntil, clock + DEATH.safeSeconds); mode = null; binding = null; ledger = null; towel = null; cook = null; discard = null; veil.classList.remove('open', 'shop', 'research'); panel.innerHTML = ''; };
 
   panel.addEventListener('click', (e) => {
     if (justDragged) return;
     const b = e.target.closest('[data-act]'); if (!b) return;
     const act = b.dataset.act;
     if (act === 'close') close();
+    else if (act === 'quest-track') { trackedExploration=b.dataset.quest; close(); }
+    else if (act === 'log-tab') { logTab = b.dataset.tab; render(); }
+    else if (act === 'story-track') { story.setTrack(!st.story.track); render(); }
     else if (act === 'buy') buy(b.dataset.id);
     else if (act === 'sell') sell(b.dataset.id);
     else if (act === 'use') useAt(+b.dataset.i);
@@ -2800,8 +3205,8 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   // 露珊娜：溫順、內向、膽小、怕生、敏感、容易害羞、略帶壞心眼。信任度越高，話越多，也越會撒嬌和偷偷捉弄人
   NAMES.rosanna = '旅館 露珊娜';
   const RS = (text) => ({ who: 'rosanna', text });
-  const lv = () => TRUST_LV(st.rosanna.trust);
-  const addTrust = (n) => { const b = lv(); st.rosanna.trust = Math.max(0, st.rosanna.trust + n); if (lv() > b) toast(`和露珊娜的關係變成「${TRUST_NAME[lv()]}」了`); save(st); };
+  const lv = () => TRUST_LV(st.residents.rosanna.points / 10);
+
   const nm = () => st.guild.name || '客人';
   const timeOfDay = () => { const h = st.clock.min / 60; return h < 5 ? 'late' : h < 10 ? 'morning' : h < 17 ? 'day' : h < 22 ? 'evening' : 'late'; };
   const GREET = [
@@ -2820,10 +3225,12 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   const innJob = (k) => innActives().find((q) => q.def.tpl === 'inn-' + k);
   const rosannaMenu = (greet = null) => {
-    if (st.rosanna.talkDay !== st.clock.day) { st.rosanna.talkDay = st.clock.day; addTrust(2); }
+    
     const L = lv(), ready = innActives().filter(isReady), ch = [];
     ch.push(['我想住宿', stayTalk]);
     if (count('restTicket') && !st.lodging) ch.push([`使用休息券（剩 ${count('restTicket')} 張）`, ticketTalk]);
+    // 瑪芮轉送的旅館休息券：主線跳過旅館先去登記的人，之後仍可兌換（休息完成才消耗）
+    if (count('innVoucher') && story.isDone('MS01_02')) ch.push(['使用瑪芮給的旅館休息券', () => [RS('是瑪芮阿姨的那張休息券……請、請慢慢休息……'), { ...SYS('在大廳角落的長椅休息 3 小時……'), then: () => { doSleep(180, '休息了 3 小時，精神都回來了！', () => { remove('innVoucher', 1); }); return null; } }]]);
     if (ready.length) ch.push([`工作做完了（${ready.length} 件）`, innReportTalk]);
     ch.push(['有需要幫忙的事嗎？', jobsTalk]);
     ch.push(['聊聊天', chatTalk]);
@@ -2836,8 +3243,10 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     const pool = CHAT[L].map((t, i) => [t, `${L}-${i}`]).filter(([, k]) => !seen.includes(k));
     const [line, key] = pool.length ? pick(pool) : [pick(CHAT[L]), null];
     if (key) seen.push(key);
-    if (st.rosanna.chatDay !== st.clock.day) { st.rosanna.chatDay = st.clock.day; addTrust(1); }
-    return [RS(line), { ...RS(L === 0 ? '……（說完這句，她就又縮回櫃台後面了）' : L === 3 ? '……嘿嘿，還想聽的話，明天再來找我聊天吧♪' : '……就、就是這樣。'), then: () => rosannaMenu('還、還有什麼事嗎……？') }];
+    // 閒話家常（lib/resident-chat.js），聊到相關的事才帶出喜惡；已經聊過的日子改說一句依信任度的心裡話
+    const firstToday = st.residents.rosanna.chatDay !== st.clock.day;
+    const talkPages = firstToday ? residentChatPages('rosanna') : [RS(line)];
+    return [...talkPages, { ...RS(L === 0 ? '……（說完這句，她就又縮回櫃台後面了）' : L === 3 ? '……嘿嘿，還想聽的話，明天再來找我聊天吧♪' : '……就、就是這樣。'), then: () => rosannaMenu('還、還有什麼事嗎……？') }];
   };
   // 住宿：選房型 → 選租法 → 報價（含浮動的原因）→ 付款
   const stayTalk = () => {
@@ -2857,7 +3266,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const payStay = (tier, ty, price) => {
     const L = lv();
     if (st.money < price) return [RS(L === 0 ? '啊……錢、錢好像……不太夠……對、對不起，我、我不是在怪你……' : L >= 3 ? `錢不夠喔？……要不要在這裡打工抵房錢？……開玩笑的，不過真的有工作可以幫忙喔。` : '錢……好像不太夠呢。……要、要不要先幫我做點工作？'), { ...RS('……還有其他事嗎？'), then: () => rosannaMenu('……') }];
-    st.money -= price; addTrust(ty.id === 'rest' ? 2 : 4);
+    st.money -= price;
     if (ty.id === 'rest') { save(st); hud(); return [RS(L === 0 ? '好、好的……請、請慢慢休息……' : '好的～鑰匙給你。……睡醒了要跟我說一聲喔。'), { ...SYS(`付了 ${moneyText(price)}。在${tier.name}休息 3 小時……`), then: () => { doSleep(180, '休息了 3 小時，精神都回來了！'); return null; } }]; }
     const untilDay = ty.id === 'month' ? st.clock.day + 30 : st.clock.min < 4 * 60 ? st.clock.day : st.clock.day + 1;
     st.lodging = { tier: tier.id, type: ty.id, untilDay, untilMin: 12 * 60 }; save(st); hud();
@@ -2865,12 +3274,13 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       RS(ty.id === 'month' ? (L === 0 ? '月、月租……！那、那以後……每天都會見到面了……（耳朵垂下來，又慢慢豎起來）' : `一整個月！……那、那就是說，${nm()}暫時是這裡的住戶了呢。……嘿嘿。`) : (L === 0 ? '鑰、鑰匙……給您……房間在樓上……' : '鑰匙給你。房間在樓上，從那邊的樓梯上去。')),
       { ...RS('要現在……上樓休息嗎？'), choices: [['好，睡到明天早上', () => { world.go('room-' + st.lodging.tier); doSleep(minsToMorning(), null); return null; }], ['等一下再說', () => [RS(L >= 2 ? '那……想睡的時候，走那邊的樓梯就好。' : '好、好的……')]]] }];
   };
-  const ticketTalk = () => { remove('restTicket'); addTrust(1); save(st); return [RS(lv() === 0 ? '啊……這、這是我寫的休息券……請、請用……' : '是我寫的休息券！……你有好好留著呢。（開心）'), { ...SYS('用了一張綿羊亭休息券，在標準房休息 3 小時……'), then: () => { doSleep(180, '休息了 3 小時，精神都回來了！'); return null; } }]; };
+  const ticketTalk = () => { remove('restTicket'); save(st); return [RS(lv() === 0 ? '啊……這、這是我寫的休息券……請、請用……' : '是我寫的休息券！……你有好好留著呢。（開心）'), { ...SYS('用了一張綿羊亭休息券，在標準房休息 3 小時……'), then: () => { doSleep(180, '休息了 3 小時，精神都回來了！'); return null; } }]; };
   // 睡覺：畫面暗下來、時間快轉、HP 回滿
   const minsToMorning = () => (st.clock.min < 7 * 60 ? 7 * 60 - st.clock.min : 1440 - st.clock.min + 7 * 60);
   let sleeping = false;
-  const doSleep = (mins, msg) => {
-    if (sleeping || dying) return;
+  // onDone：時間推進、HP 回滿之後、同一次存檔之前（劇情在這裡消耗休息券並推進）；onAfter：畫面亮回來、可以操作之後
+  const doSleep = (mins, msg, onDone = null, onAfter = null) => {
+    if (sleeping || dying) return false;
     endTalk(); if (mode) close();
     sleeping = true; H.blockMove = true;
     dispatchEvent(new Event('blur'));
@@ -2878,9 +3288,9 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     requestAnimationFrame(() => veilS.classList.add('on'));
     setTimeout(() => {
       addClockMinutes(mins, true); world.setTime?.(st.clock.min / 60);
-      st.hp = maxHP(); status.slow = status.poison = 0; save(st); hud();
+      st.hp = maxHP(); status.slow = status.poison = 0; onDone?.(); save(st); hud();
       veilS.querySelector('div').textContent = `第 ${st.clock.day} 天 ${hhmm(st.clock.min)}`;
-      setTimeout(() => { veilS.classList.remove('on'); setTimeout(() => { veilS.remove(); sleeping = false; }, 900); toast(msg || `睡得好飽！HP 全滿了。現在是第 ${st.clock.day} 天 ${hhmm(st.clock.min)}`);
+      setTimeout(() => { veilS.classList.remove('on'); setTimeout(() => { veilS.remove(); sleeping = false; onAfter?.(); }, 900); toast(msg || `睡得好飽！HP 全滿了。現在是第 ${st.clock.day} 天 ${hhmm(st.clock.min)}`);
         if (!msg && lv() >= 1 && world.inside === 'inn') setTimeout(() => sayTo([RS(pick([`早、早安，${nm()}……睡得好嗎？`, '早安！……你的頭髮翹起來了喔。（偷笑）', '早安……我、我有幫你準備熱牛奶……要喝嗎？'].slice(0, lv() + 1)))]), 900); }, 1400);
     }, 900);
   };
@@ -2888,7 +3298,10 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   // 二樓：有住宿，或手上有要上樓的委託（整理客房、清洗床單），才能上去；房門只開得了自己租的那間（委託需要的房間例外）
   const ROOM_NO = { small: '201', std: '202', suite: '203' };
   const upstairsJob = () => innJob('beds') || (innJob('sheets') && !innJob('sheets').found.includes('strip') ? innJob('sheets') : null);
-  const canEnterRoom = (tier) => (st.lodging && st.lodging.tier === tier) || (innJob('beds') && !innJob('beds').found.includes('b-' + tier)) || (innJob('sheets') && innJob('sheets').def.goal.room === tier && !innJob('sheets').found.includes('strip'));
+  // 主線「小綿羊的招待」：露珊娜帶你看過 201 號房、休息券還沒用掉之前，可以上二樓進這間房休息
+  const voucherCount = () => count('innVoucher') + st.mailbox.reduce((n, item) => n + (item.id === 'innVoucher' ? item.n : 0), 0);
+  const storyGuest = () => !!st.story.flags.ms02_room && !st.story.flags.ms02_rested && voucherCount() > 0;
+  const canEnterRoom = (tier) => (tier === 'small' && storyGuest()) || (st.lodging && st.lodging.tier === tier) || (innJob('beds') && !innJob('beds').found.includes('b-' + tier)) || (innJob('sheets') && innJob('sheets').def.goal.room === tier && !innJob('sheets').found.includes('strip'));
   // 旅館的委託
   const jobsTalk = () => {
     const L = lv(), offers = innJobsFor(st.clock.day), open = offers.filter((d) => !st.quests[d.id]);
@@ -2907,10 +3320,10 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     const pages = [];
     for (const q of innActives().filter(isReady)) {
       const d = q.def; grantRewards(d);
-      st.quests[d.id] = { def: d, s: 'done' }; addTrust(8);
+      st.quests[d.id] = { def: d, s: 'done' }; save(st);
       const thanks = { 'inn-beds': '床鋪好整齊……比我整理的還好……有、有點不甘心。', 'inn-sheets': '床單有陽光的味道了……今晚的客人一定會睡得很好。', 'inn-towels': '三折……你真的照著我的方法摺了……！（眼睛亮起來）',
         'inn-register': '名冊……全部都對……！我、我每次都要算好久……', 'inn-lost': '那支雨傘的主人是常客……他一定會很開心的。……那本書的主人嘛，裡面好像夾著情書喔。（小聲）', 'inn-breakfast': '早餐準備好了……客人們都說蛋煎得剛剛好。……其實是我的功勞一半喔。' }[d.tpl];
-      pages.push(RS(thanks), SYS(`「${d.title}」完成！獲得 ${moneyText(d.reward.money)}${(d.reward.items || []).map((id) => '、' + ITEMS[id].name).join('')}　（露珊娜的信任 +8）`));
+      pages.push(RS(thanks), SYS(`「${d.title}」完成！獲得 ${moneyText(d.reward.money)}${(d.reward.items || []).map((id) => '、' + ITEMS[id].name).join('')}　`));
     }
     save(st); hud(); syncWorld();
     return [...pages, { ...RS(lv() >= 2 ? '謝謝你……有你在，真的幫了好大的忙。' : '謝、謝謝……'), then: () => rosannaMenu('還、還有什麼事嗎……？') }];
@@ -2919,7 +3332,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const breakfastTime = () => st.clock.min >= 5 * 60 && st.clock.min < 10 * 60;
   const innAvailable = (it) => {
     const k = it.kind;
-    if (k === 'roombed') { const b = innJob('beds'), s = innJob('sheets'); return (!!b && !b.found.includes('b-' + it.tier)) || (!!s && s.def.goal.room === it.tier && !s.found.includes('strip')) || (!!st.lodging && st.lodging.tier === it.tier); }
+    if (k === 'roombed') { const b = innJob('beds'), s = innJob('sheets'); return (it.tier === 'small' && storyGuest()) || (!!b && !b.found.includes('b-' + it.tier)) || (!!s && s.def.goal.room === it.tier && !s.found.includes('strip')) || (!!st.lodging && st.lodging.tier === it.tier); }
     if (k === 'door2') return true;
     if (k === 'washtub') { const s = innJob('sheets'); return !!s && s.found.includes('strip') && !s.found.includes('wash'); }
     if (k === 'rack') { const s = innJob('sheets'); return !!s && s.found.includes('wash') && !s.found.includes('hang'); }
@@ -2945,6 +3358,11 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       if (b && !b.found.includes('b-' + it.tier)) { b.found.push('b-' + it.tier); floatAt(it, '鋪得整整齊齊！', 'item'); innStep(b); }
       else if (s && s.def.goal.room === it.tier && !s.found.includes('strip')) { s.found.push('strip'); floatAt(it, '拆下床單，抱在懷裡', 'item'); innStep(s); toast('床單拆好了！拿到旅館外面西邊的洗衣桶去洗吧'); }
       else if (st.lodging?.tier === it.tier) sayTo(sleepMenu());
+      else if (it.tier === 'small' && storyGuest()) sayTo([{ ...SYS('（曬過太陽的被子鬆鬆軟軟的，枕頭邊還放著一條摺成三折的小毛巾。）'), choices: [
+        ['躺下休息（使用休息券，3 小時）', () => { ms02Rest(story.ctx); return null; }],
+        ['翻翻枕頭', () => [SYS('（枕頭底下藏著一小撮乾燥的牧草葉，聞起來甜甜的。……大概是誰偷偷放的。）'), SYS('（你把牧草葉放回原處。）')]],
+        ['等一下再說', () => null],
+      ] }], true, it);
       else toast('要先在櫃台辦理這間房的住宿。');
       return true;
     }
@@ -2953,7 +3371,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       world.go('room-' + it.tier); toast(st.lodging && st.lodging.tier === it.tier ? `進入了你的房間（${ROOM_NO[it.tier]} 號房）` : `用露珊娜給的備用鑰匙打開了 ${ROOM_NO[it.tier]} 號房`); return true;
     }
     if (k === 'stairs') {
-      if (!st.lodging && !upstairsJob()) { sayTo([SYS('（樓梯口掛著「住宿的客人請往上」的小牌子。要先到櫃台跟露珊娜辦理住宿。）')]); return true; }
+      if (!st.lodging && !upstairsJob() && !storyGuest()) { sayTo([SYS('（樓梯口掛著「住宿的客人請往上」的小牌子。要先到櫃台跟露珊娜辦理住宿。）')]); return true; }
       world.go('inn2'); toast('上了二樓的客房走廊'); return true;
     }
     if (k === 'washtub') { const s = innJob('sheets'); s.found.push('wash'); floatAt(it, '搓搓洗洗……洗乾淨了！', 'item'); if (fx) fx.spawn([it.x, 1.6, it.z - 1.6], { count: 16, scale: 0.8 }); innStep(s); return true; }
@@ -2976,9 +3394,8 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const shopOpen = (k) => { const [a, b] = shopHours(k); return st.clock.min >= a && st.clock.min < b; };
   const insideShop = () => (typeof world.inside === 'string' && world.inside.startsWith('shop-') ? world.inside.slice(5) : null);
   const NP = (k) => (text) => ({ who: 'shop_' + k, text });
-  const affTier = (k) => { const a = st.npc[k].affinity; let t = 0; AFFINITY.tiers.forEach((v, i) => { if (a >= v) t = i; }); return t; };
-  const addAffinity = (k, n) => { st.npc[k].affinity += n; save(st); };
-  const shopBought = (k) => { const s = st.npc[k]; if (s.buyDay !== st.clock.day) { s.buyDay = st.clock.day; addAffinity(k, AFFINITY.buy); } toast(`${npcName(k)}：「${SHOP_NPC[k].thanks}」`); };
+  const affTier = (k) => { const a = st.residents[k].points / 50; let t = 0; AFFINITY.tiers.forEach((v, i) => { if (a >= v) t = i; }); return t; };
+  const shopBought = (k) => { toast(`${npcName(k)}：「${SHOP_NPC[k].thanks}」`); };
   // 依玩家現在的樣子說的一句話（個性設定：武器店看武器品質、食品店提醒吃飯、魔石店看魔石次數、裁縫店看穿搭）
   const shopRemark = (k) => {
     const g = st.gear, w = g.weapon && ITEMS[g.weapon.id];
@@ -3005,11 +3422,12 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   };
   const shopMenu = (k, first = false) => {
     const N = NP(k), D = SHOP_NPC[k], s = st.npc[k], pages = [];
-    if (first) { pages.push(N(pick(D.greet[timeOfDay()]))); const r = shopRemark(k); if (r) pages.push(N(r)); if (!s.met) { s.met = true; save(st); } }
+    if (first) { pages.push(N(s.met && st.residents[k].points>0 ? rememberedGreeting(k) : pick(D.greet[timeOfDay()]))); const r = shopRemark(k); if (r) pages.push(N(r)); if (!s.met) { s.met = true; save(st); } }
     const [h0, h1] = shopHours(k);
     const menu = { ...N(first ? '要看看什麼嗎？' : '還有什麼事嗎？'), choices: [
       ['看看商品', () => { open('shop', k); return null; }],
-      ['聊聊天', () => { const fresh1 = s.chatDay !== st.clock.day; if (fresh1) { s.chatDay = st.clock.day; addAffinity(k, AFFINITY.chat); } return [{ ...N(pick(D.chat[affTier(k)])), then: () => shopMenu(k) }]; }],
+      ...(['food', 'weapon', 'stone'].includes(k) ? [['有需要幫忙的事嗎？', () => shopJobTalk(k)]] : []),
+      ['聊聊天', () => { const pages=residentChatPages(k), last=pages.length-1; pages[last]={ ...pages[last], then: () => shopMenu(k) }; return pages; }],
       ['營業時間是？', () => [{ ...N(`${SHOPS[k].name}的營業時間是 ${hhmm(h0)} 到 ${hhmm(h1)}。現在是 ${hhmm(st.clock.min)}。`), then: () => shopMenu(k) }]],
       ['再見', () => [N(D.bye)]],
     ] };
@@ -3022,7 +3440,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     return null;
   };
   const shopInteract = (it) => {
-    if (it.kind === 'npc' && it.shop) { if (!shopLeaving && shopOpen(it.shop)) sayTo(shopMenu(it.shop, true)); return true; }
+    if (it.kind === 'npc' && it.shop) { if (!shopLeaving && shopOpen(it.shop)) sayTo(withResident(it.shop,shopMenu(it.shop,true),it),false,it); return true; }
     if (it.kind === 'door' && it.shop) {
       const k = it.shop, name = SHOPS[k].name, [h0, h1] = shopHours(k);
       if (it.to.startsWith('shop-')) {
@@ -3205,11 +3623,24 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     }
     let pointer = null, previous = null, offset = 0, cursor = null;
     const draw = () => {
-      ctx.fillStyle = tailor ? '#e8c1b9' : '#dbc8a9';
+      const surfaceInk = ctx.createLinearGradient(0, 0, width, height);
+      surfaceInk.addColorStop(0, tailor ? '#bf8c88' : '#635a73');
+      surfaceInk.addColorStop(1, tailor ? '#81555f' : '#3d354c');
+      ctx.fillStyle = surfaceInk;
       ctx.fillRect(0, 0, width, height);
-      ctx.strokeStyle = tailor ? '#d8aaa1' : '#ccb797';
+      ctx.strokeStyle = '#f5dec53d';
       ctx.lineWidth = 1;
-      for (let x = 0; x < width; x += 12) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke(); }
+      for (let x = 12; x < width; x += 12) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke(); }
+      for (let y = 12; y < height; y += 12) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke(); }
+      ctx.strokeStyle = '#f4dbad';
+      ctx.strokeRect(7.5, 7.5, width - 15, height - 15);
+      ctx.save();
+      ctx.shadowColor = '#23152a99';
+      ctx.shadowOffsetY = 5;
+      ctx.shadowBlur = 7;
+      ctx.fillStyle = '#ead2b1';
+      ctx.fill(outline);
+      ctx.restore();
       if (tailor) {
         ctx.fillStyle = '#f4e2c8';
         ctx.fill(outline);
@@ -3386,7 +3817,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       b.style.left = Math.min(100, it.d) + '%'; l.textContent = doneLbl(it.d);
     }
     const ph = cook.plates.map((p, i) => `<div class="plate ${p.done ? 'done' : ''}"><div class="dish">${p.toast ? `<span class="t ${p.toast}"></span>` : ''}${p.egg ? `<span class="e ${p.egg}"><i></i></span>` : ''}</div><div class="pl">第 ${i + 1} 份${p.done ? '　✔' : ''}</div></div>`).join('');
-    const pe = panel.querySelector('.pc-cook .plates'); if (pe && pe.innerHTML !== ph) pe.innerHTML = ph;
+    const pe = panel.querySelector('.pc-cook .plates'); setMarkup(pe, ph);
     const be = panel.querySelector('.pc-cook .burnt'); if (be) be.textContent = cook.burnt;
   }
   function cookStep() {
@@ -3424,6 +3855,8 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const bookQ = () => innActives().find((q) => q.def.goal.docs && !isReady(q));
   const available = (it) => {
     const ia = innAvailable(it); if (ia !== undefined) return ia;
+    if (it.kind === 'exploration') return !world.inside && st.side[it.id]==='active';
+    if (it.kind === 'roomlook') return world.inside === 'room-small';
     if (it.kind === 'craft') return craftOpenHere(it.shop);
     if (it.kind === 'dust') return activeWhere((g) => g.clean).some((q) => q.def.goal.piles.includes(it.i) && !q.found.includes(it.i));
     if (it.kind === 'herb') return herbOK[it.i];
@@ -3433,7 +3866,14 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   };
   const interactionAt = (hp) => {
     let best = null, bd = Infinity;
-    for (const it of inter) { const d = Math.hypot(hp.x - it.x, hp.z - it.z); if (d < it.r && d < bd && available(it)) { bd = d; best = it; } }
+    for (const it of inter) {
+      const d = Math.hypot(hp.x-it.x,hp.z-it.z);
+      if (d < it.r && d < bd && available(it) && (it.kind !== 'npc' || world.staffCounterReady?.(it) !== false)) { bd = d; best = it; }
+    }
+    for (const it of world.staffTargets || []) {
+      const d = Math.hypot(hp.x-it.x,hp.z-it.z);
+      if (d < it.r && d < bd && world.canReachStaff?.(it,hp)) { bd = d; best = it; }
+    }
     return best;
   };
   const labelOf = (it) => innLabel(it) || shopLabel(it) || (it.kind === 'shop' ? SHOPS[it.type].name : it.kind === 'door' && it.to === 'room' && !guildOpen() ? '冒險者公會（打烊中・9:00 開門）' : it.label);
@@ -3453,15 +3893,239 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     floatAt(it, `+ 月露薄荷${entry.q ? `（${entry.q}）` : ''}`, 'item');
     return true;
   };
+  let giftMenu = null;
+  const residentLine = (id,text,extra={}) => ({who:RESIDENTS[id]?.job && SHOP_NPC[id] ? 'shop_'+id : id,text,...extra});
+  const preferencePage = (id, item) => {
+    const value = preference(id,item,ITEMS[item].type);
+    const speech = { love:'最喜歡', like:'很喜歡', dislike:'不太喜歡', hate:'真的很討厭' };
+    const line = t(`我${speech[value]}「{item}」。`).replace('{item}',()=>t(ITEMS[item].name));
+    return residentLine(id,line, { onRead:()=>{
+      st.residents[id].known[item] = value;
+      save(st);
+    }});
+  };
+  const rememberedGreeting = id => {
+    const r = st.residents[id];
+    if (r.workDay === st.clock.day) return '今天多虧你幫忙，工作比平常順利。';
+    if (r.giftDay === st.clock.day) return r.lastGift < 0 ? '今天的禮物我先收著。下次來聊聊天就好。' : '今天收到你的禮物，看到你又來了真高興。';
+    if (r.chatDay === st.clock.day) return '你回來啦，今天還有什麼想聊的？';
+    if (r.jobDone && st.clock.day-r.jobDone===1) return '昨天你交來的材料已經用上了。';
+    if (r.giftDay && st.clock.day-r.giftDay===1 && r.lastGift>0) return '昨天的禮物我還記得。謝謝你。';
+    if (r.points >= 100) return '是你啊！忙完手上的工作，我就有空陪你聊聊。';
+    return '想聊聊嗎？';
+  };
+  // 探索支線的世界道具（lib/quest-art.js，由 Codex 提供）：互動提示用道具本身的名字；pickup＝撿起後道具消失，其餘留在原地可再看
+  const PROP_LABELS = { chimes:'調查 · 鐘塔前的風鈴掛繩', ribbon:'拾取 · 淡紫色緞帶', tracks:'調查 · 木頭上的刻痕', wheat:'調查 · 預訂的麥袋', runes:'調查 · 風之祠的凹槽', stitches:'調查 · 池邊的布料試樣' };
+  const PROP_OFFSET = { ribbon:[-1.4,1.3] };
+  const PROP_PICKUP = { ribbon:'你把緞帶小心地捲好收進口袋，回去交給露珊娜吧。' };
+  const explorationMarkers = Object.entries(EXPLORATIONS).flatMap(([id, def]) => {
+    const point = H.spots[def.spot];
+    if (!point) return [];
+    const [x,z] = point;
+    for (const [dx,dz] of [[0,3],[3,0],[0,-3],[-3,0],[0,5],[5,0],[0,-5],[-5,0],[0,0]]) {
+      const surf = H.walk.surface(x+dx,z+dz);
+      if (surf && surf.y < 0.8) return [{kind:'exploration', id, x:x+dx, z:z+dz, ground:surf.y, r:2.7, label:PROP_LABELS[id] ? t(PROP_LABELS[id]) : t('調查')+' · '+t(def.title)}];
+    }
+    return [];
+  });
+  inter.push(...explorationMarkers);
+  const residentsAt = {erin:'冒險者公會櫃台',rosanna:'綿羊亭旅館櫃台',weapon:'武器店',food:'食品店',stone:'魔石店',tailor:'裁縫店'};
+  const routes = {
+    chimes:'到鎮上的鐘塔，繞到塔前找任務標記。',
+    ribbon:'從中央噴水池往東穿過住宅區，再往北進入有史萊姆與月露薄荷的開闊草地。',
+    tracks:'從中央廣場沿路往西進入迷夢森林，在迷夢熊附近的空地找刻痕。',
+    wheat:'從中央噴水池往東穿過住宅區，再往北走到月光草原。找草原東側有紅屋頂和旋轉葉片的風車，調查風車外的標記。',
+    runes:'從中央廣場沿路往西，在進入迷夢森林前找路旁的石造風之祠。',
+    stitches:'到鎮中心的水晶噴水池，沿池邊找試樣標記。',
+  };
+  const jobRoutes = {
+    food:'從中央噴水池往東穿過住宅區，再往北到月光草原。靠近月露薄荷按互動採集。',
+    weapon:'到風鈴鎮周邊草地，打倒藍色史萊姆，再靠近掉落物按互動拾取。',
+    tailor:'到鎮中心的噴水池旁，擊退小型風精靈，再靠近掉落物按互動拾取。',
+  };
+  const jobReward = id => st.residents[id].jobDone ? 6 : 12;
+  const rewardLine = (affinity, money) => `${t('獎勵')} ${t('好感度')} +${affinity} · ${money} ${t('銅幣')}`;
+  const returnLine = id => `${t('回報地點')} · ${t(residentsAt[id])} · ${t(npcProfiles[id].name)}`;
+  let trackedExploration = null;
+  const questMarker = document.createElement('div');
+  questMarker.className = 'pc-quest-marker';
+  questMarker.hidden = true;
+  root.appendChild(questMarker);
+  const explorationChoices = id => Object.entries(EXPLORATIONS).filter(([,d])=>d.npc===id).flatMap(([key,d])=>{
+    const state = st.side[key];
+    if (state === 'done' || !explorationMarkers.some(m=>m.id===key)) return [];
+    if (state === 'ready') return [[`${t('回報')} · ${t(d.title)}`,()=>[residentLine(id,d.reply,{choices:[
+      ['確認回報',()=>{
+        if (st.side[key] !== 'ready') return null;
+        st.side[key]='done'; if(trackedExploration===key) trackedExploration=null; affinityReward(id,20); st.money+=800; commit(); syncQuestProps();
+        return [SYS(`${t('任務完成')} · ${t(d.title)}
+${rewardLine(20,800)}`)];
+      }],['稍後再說',()=>null],
+    ]})]]];
+    return [[d.title,()=>{
+      if (state === 'active') { trackedExploration=key; return [SYS(routes[key])]; }
+      return [residentLine(id,d.request),SYS(`${t(routes[key])}
+${rewardLine(20,800)}`,{choices:[
+        ['接受委託',()=>{st.side[key]='active'; trackedExploration=key; save(st); syncQuestProps(); return [SYS(routes[key])];}],
+        ['稍後再說',()=>null],
+      ]})];
+    }]];
+  });
+  const affinityChoices = id => {
+    const key = 'affinity_'+id, [title, first, last] = AFFINITY_SCENES[id];
+    if (st.side[key] || st.residents[id].points < 100) return [];
+    return [[title,()=>[residentLine(id,first),residentLine(id,last,{then:()=>{
+      if (!st.side[key]) { st.side[key]='done'; affinityReward(id,15); commit(); }
+      return null;
+    }})]]];
+  };
+  const workChoices = id => {
+    const job=SHOP_JOBS[id], r=st.residents[id];
+    if (!job || (r.jobDone && st.clock.day-r.jobDone<3)) return [];
+    const held = count(job.item);
+    const pending = r.jobDay>r.jobDone;
+    const material = `${t(ITEMS[job.item].name)} ${Math.min(held,job.amount)}/${job.amount}`;
+    const label = pending && held>=job.amount ? `${t('交付')} · ${t(job.title)}` : job.title;
+    return [[`${jobText('素材收購|Material purchases|素材の買い取り')} · ${t(label)}`,()=>{
+      const affinity=jobReward(id);
+      const details=`${material}
+${t(jobRoutes[id])}
+${returnLine(id)}
+${rewardLine(affinity,job.reward)}`;
+      if (!pending) return [residentLine(id,job.briefing),SYS(details,{choices:[
+        ['接受委託',()=>{r.jobDay=st.clock.day; save(st); return [SYS(details)];}],['稍後再說',()=>null],
+      ]})];
+      if (held<job.amount) return [SYS(details)];
+      return [SYS(details,{choices:[[`${t('確認交付')} · ${t(ITEMS[job.item].name)} ×${job.amount}`,()=>{
+        if (r.jobDay<=r.jobDone || count(job.item)<job.amount) return null;
+        remove(job.item,job.amount); r.jobDone=st.clock.day;
+        if (r.workDay!==st.clock.day) {r.workDay=st.clock.day; r.work=0;}
+        affinityReward(id,affinity); st.money+=job.reward; commit();
+        return [SYS(`${t('任務完成')} · ${t(job.title)}
+${rewardLine(affinity,job.reward)}`)];
+      }],['稍後再說',()=>null]]})];
+    }]];
+  };
+  const residentChoices = (id,marker) => [
+    ...explorationChoices(id), ...affinityChoices(id), ...workChoices(id),
+    ['贈送禮物',()=>{ giftMenu={id,marker,selected:null};open('gift');return null; }],
+    ['查看委託',()=>{logTab='side';open('log');return null;}],
+    ['居民資料',()=>{journalTab='npc';journalIndex=Object.keys(npcProfiles).indexOf(id);open('journal');return null;}],
+  ];
+  // 聊天：先閒話家常（每天換一個話題：居民開頭 → 你回應 → 居民接話），聊到相關的事才自然帶出一項喜好或厭惡（lib/resident-chat.js）
+  const residentChatPages = id => {
+    const firstToday=st.residents[id].chatDay!==st.clock.day, clue=residentChat(id);
+    const topics=CHAT_TOPICS[id]||[], topic=topics.length ? topics[(st.clock.day*7+Object.keys(RESIDENTS).indexOf(id))%topics.length] : null;
+    if (!topic) return [clue ? preferencePage(id,clue) : residentLine(id,rememberedGreeting(id))];
+    if (!firstToday) return [residentLine(id,rememberedGreeting(id)),residentLine(id,topics[(st.clock.day+3)%topics.length][2])];
+    const pages=[residentLine(id,topic[0]),{who:'hero',text:t(topic[1])},residentLine(id,topic[2])];
+    if (clue) pages.push(CHAT_LEADS[id]?.[clue] ? residentLine(id,t(CHAT_LEADS[id][clue]),{onRead:()=>{ st.residents[id].known[clue]=preference(id,clue,ITEMS[clue].type); save(st); }}) : preferencePage(id,clue));
+    return pages;
+  };
+  const residentMenu = (id,marker) => [residentLine(id,rememberedGreeting(id),{choices:[
+    ['聊天',()=>residentChatPages(id)],
+    ...residentChoices(id,marker),['離開',()=>null],
+  ]})];
+  const withResident = (id,pages,marker) => {
+    const first=pages.find(page=>page.choices);
+    if(!first||!RESIDENTS[id])return pages;
+    return pages.map(page=>page===first?{...page,choices:[...page.choices,...residentChoices(id,marker)]}:page);
+  };
+  const giftAllowed = (entry) => {
+    const item=entry&&ITEMS[entry.id];
+    return item && item.price>0 && !['ticket','quest'].includes(item.type) && !['innVoucher','restTicket','practicePinwheel','storyCloak'].includes(entry.id)
+      && !activeWhere(goal=>goal.item===entry.id).length;
+  };
+  function giftView() {
+    const g=giftMenu,r=st.residents[g.id], chosen=g.selected;
+    const options=st.bag.map((entry,i)=>giftAllowed(entry)?`<button class="pc-btn alt" data-gift="${i}">${iconSVG(ITEMS[entry.id])} ${ITEMS[entry.id].name} ×${entry.n}</button>`:'').join('');
+    return `<div class="pc-head"><h2>送禮・${npcProfiles[g.id].name}</h2><button class="pc-close" data-act="close">取消</button></div>${
+      r.giftDay===st.clock.day ? '<p>今天已送過禮物。</p>' : chosen ? `<p>要送出一份「${ITEMS[chosen.entry.id].name}」嗎？</p><button class="pc-btn" data-gift-confirm>確定送出</button> <button class="pc-btn alt" data-gift-back>重新選擇</button>` : `<div class="pc-gift-list">${options||'<p>背包裡沒有可贈送的物品。</p>'}</div>`}`;
+  }
+  panel.addEventListener('click',e=>{
+    if(mode!=='gift'||!giftMenu)return;
+    const g=giftMenu,r=st.residents[g.id], choice=e.target.closest('[data-gift]');
+    if(choice){const i=Number(choice.dataset.gift),entry=st.bag[i];if(giftAllowed(entry)){g.selected={i,entry};render();}return;}
+    if(e.target.closest('[data-gift-back]')){g.selected=null;render();return;}
+    if(!e.target.closest('[data-gift-confirm]')||r.giftDay===st.clock.day||!g.selected||H.cinematic)return;
+    const {i,entry}=g.selected;
+    if(st.bag[i]!==entry||!giftAllowed(entry))return;
+    const kind=preference(g.id,entry.id,ITEMS[entry.id].type),[,value,emote]=GIFT[kind];
+    const bag=st.bag.slice(),next={...r,giftDay:st.clock.day,lastGift:value,
+      known:{...r.known,[entry.id]:kind},points:Math.min(1000,Math.max(0,r.points+value))};
+    if(entry.n===1)bag.splice(i,1);else bag[i]={...entry,n:entry.n-1};
+    const residents={...st.residents,[g.id]:next};
+    try{localStorage.setItem(SAVE,JSON.stringify({...st,bag,residents}));}
+    catch{return toast('送禮未儲存，物品仍在背包。');}
+    st.bag=bag;st.residents=residents;
+    commit();close();
+    world.emote?.(g.id,emote);
+    const delight={erin:'這正是我喜歡的！我會留到忙完公會的工作再享用。',rosanna:'是、是我最喜歡的！……尾巴沒有在搖喔。',weapon:'這材料挑得好！你果然有眼光。',food:'這個太棒啦，正好能做成好吃的料理！',stone:'這是很難得的素材。多謝，我會好好研究。',tailor:'這質感真漂亮！我已經想好要搭哪一塊布了。'};
+    const awkward={erin:'這份心意我收到了，這件東西就先放這裡。',rosanna:'啊……那個……我有點不習慣這個。',weapon:'心意我懂，不過這東西我實在用不上。',food:'哎呀，這個我恐怕不知道怎麼處理。',stone:'這份材料和我現在研究的方向不太合。',tailor:'嗯……這個好像和我的布料搭不起來呢。'};
+    sayTo([residentLine(g.id,value<0?awkward[g.id]:kind==='love'?delight[g.id]:RESIDENTS[g.id].line)],true,g.marker);
+  });
+  // 閣樓小單人房（201）裡可以看看的東西
+  let lanternLow = false;
+  const roomLook = (id) => id === 'window' ? [
+    SYS('（圓窗外是早晨的風鈴鎮。廣場中央的水晶噴泉閃著光，屋頂一片接一片。）'),
+    SYS('（噴泉右上方有一棟紅色屋頂的房子，門口掛著交叉雙劍的招牌——那是冒險者公會。）'),
+  ] : id === 'crate' ? [
+    SYS('（木箱裡疊著幾條摺成三折的毛巾，摺角對得整整齊齊。）'),
+    SYS('（最上面壓著一張手寫小卡：「祝您好眠。——綿羊亭」字寫得小小的，旁邊還畫了一隻有點歪的小綿羊。）'),
+  ] : (lanternLow = !lanternLow) ? [SYS('（你把油燈的火調小了。房間暗了下來，窗外的風鈴聲聽起來更清楚了。）')]
+    : [SYS('（你把油燈調亮了一點。木頭牆面映著暖暖的光。）')];
+  const saidHello = new Set();
+  let helloDay = st.clock.day;
   const interact = (it) => {
-    if (dying || sleeping) return;
+    if (!it || H.cinematic || dying || sleeping || mode === 'talk' || mode === 'chapter') return;
+    if (it.kind==='exploration') {
+      if (!available(it)) return;
+      // 調查完成：追蹤改指向回報的居民；緞帶這類「拾取」道具撿起後就從地上消失
+      st.side[it.id]='ready'; trackedExploration=it.id; save(st); syncQuestProps();
+      sayTo([SYS(EXPLORATIONS[it.id].clue),...(PROP_PICKUP[it.id]?[SYS(PROP_PICKUP[it.id])]:[]),SYS(returnLine(EXPLORATIONS[it.id].npc))],true,it);
+      return;
+    }
     stopCharge();                                                 // 互動：中斷詠唱，保留選擇的魔法
-    if (innInteract(it) || shopInteract(it)) return;
-    if (it.kind === 'craft') openCraft(it.shop);
+    // 主線劇情優先：這位 NPC 有可觸發的劇情就播劇情（店內櫃台、巡查中的店員、街上的副本都算同一位）
+    const npcKey = it.street || it.staffKey ? (it.shop || it.staffKey) : it.kind === 'npc' ? (it.shop || it.id) : null;
+    if (npcKey && !(it.kind === 'npc' && it.shop && (shopLeaving || !shopOpen(it.shop)))) {
+      const pages = story.talk(npcKey);
+      if (pages) { storySay(pages, null, it.staffKey ? it : undefined); return; }
+    }
+    if (npcKey && !it.street && (it.shop ? craftOpenHere(it.shop) : npcKey === 'rosanna' ? world.inside === 'inn' : npcKey === 'erin' && world.inside === 'guild' && guildOpen())) {
+      const thanks = shopJobs.deliver(npcKey);
+      if (thanks) { sayTo([residentLine(npcKey, thanks)], false, it); return; }
+    }
+    if (helloDay!==st.clock.day) { saidHello.clear(); helloDay=st.clock.day; }
+    if (npcKey && st.residents[npcKey] && !saidHello.has(npcKey)) {
+      saidHello.add(npcKey);
+      const r=st.residents[npcKey];
+      if (r.giftDay===st.clock.day || r.workDay===st.clock.day) world.emote?.(npcKey,r.workDay===st.clock.day || r.lastGift>=0 ? 'note' : 'sweat');
+    }
+    if (it.street) {
+      const id=it.staffKey;
+      sayTo(residentMenu(id,it),true,it);
+      return;
+    }
+    if (innInteract(it) || shopInteract(it)) {
+      if (talk && it.staffKey) talk.staff = it;
+      return;
+    }
+    if (it.kind === 'craft') {
+      const active = shopJobs.list(it.shop).filter(id => id !== 'bread' && st.shopJobs[id].stage === 'active' && shopJobs.canPlay(it.shop, id));
+      if (active.length) sayTo([residentLine(it.shop, jobText('今天要做什麼？|What are you working on?|何を作業しますか？'), { choices: [
+        ...active.map(id => [shopJobs.title(id), () => { openShopJob(it.shop, id); return null; }]),
+        [jobText('製作物品|Craft items|品物を作る'), () => { openCraft(it.shop); return null; }],
+      ] })], true);                                               // sticky：站在工作區旁邊時，選單不會被「靠近其他互動點就關閉」的規則收掉
+      else openCraft(it.shop);
+    }
     else if (it.kind === 'shop') open('shop', it.type);
     else if (it.kind === 'board') open('board');
-    else if (it.kind === 'npc') sayTo(it.id === 'rosanna' ? rosannaMenu() : erinMenu());
+    else if (it.kind === 'npc') {
+      sayTo(withResident(it.id,it.id === 'rosanna' ? rosannaMenu() : erinMenu(),it),false,it.staffKey ? it : undefined);
+    }
     else if (it.kind === 'desk') openLedger(deskQ());
+    else if (it.kind === 'roomlook') sayTo(roomLook(it.id), true, it);
     else if (it.kind === 'door') {
       if (it.to === 'room' && !guildOpen()) { toast(`冒險者公會已經打烊了（營業時間 ${hhmm(GUILD_OPEN)}～${hhmm(GUILD_CLOSE)}），現在是 ${hhmm(st.clock.min)}`); return; }
       world.go(it.to); toast(it.to === 'room' ? '進入了 冒險者公會' : it.to === 'inn' ? '進入了 旅館「綿羊亭」' : it.to === 'inn-up' ? '下樓回到了旅館大廳' : it.to.startsWith('inn2-') ? '回到了二樓走廊' : '回到了 風鈴鎮');
@@ -3477,6 +4141,359 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       sayTo(pages);
     }
   };
+  // ---- 主線劇情（劇情系統.txt）：引擎在 lib/story.js，第一章事件在 lib/story-ch1.js -----------------------------------------
+  // 劇情對話：沿用既有對話框；onEnd 在整段對話結束時呼叫一次
+  const sceneFade=document.createElement('div');
+  sceneFade.className='pc-scene-fade';root.appendChild(sceneFade);
+  const emotes=new Map();
+  const artMarks={alert:'！',shock:'！！',question:'？',heart:'♥',note:'♪',sweat:'◕',angry:'✦',quiet:'…',sleep:'Zz',idea:'✧',star:'★',tear:'◆'};
+  world.emote=(id,icon,time=1.15)=>{
+    const old=emotes.get(id);old?.el.remove();emotes.delete(id);
+    if(icon==='affinity'){                                         // 好感增加：quest-art.js 的動畫愛心（模組還沒載入時用文字愛心）
+      const el=document.createElement('span');el.className='pc-act-emote';el.dataset.icon='affinity';el.setAttribute('aria-hidden','true');
+      if(questArt?.createAffinityHeart){try{el.append(questArt.createAffinityHeart());}catch{el.textContent='♥';}}else el.textContent='♥';
+      root.appendChild(el);emotes.set(id,{el,time});return;
+    }
+    if(!artMarks[icon])return;
+    const el=document.createElement('span');el.className='pc-act-emote';el.dataset.icon=icon;el.textContent=artMarks[icon];
+    el.setAttribute('aria-hidden','true');root.appendChild(el);
+    emotes.set(id,{el,time});
+  };
+  const tickEmotes=(dt)=>{
+    for(const [id,e] of emotes){
+      e.time-=dt;
+      const actor=world.stageActor?.(id);
+      if(e.time<=0){e.el.remove();emotes.delete(id);continue;}
+      e.el.hidden=!actor||!actor.visible;
+      if(!e.el.hidden){
+        const p=actor.position;
+        const [x,y]=toScreen(p.x,p.y+(id==='bear'?6.6:id==='rosanna'?4.8:5.7),p.z);
+        e.el.style.left=x+'px';e.el.style.top=y+'px';
+      }
+    }
+  };
+  // 探索支線的世界道具：lib/quest-art.js（Codex 提供）載入後，在每個調查點放一個道具；載入失敗時只是沒有道具，任務照常進行
+  let questArt=null;
+  const questProps={};
+  // 進行中（active）：道具立著等人調查；已調查（ready）：拾取類消失、調查類留在原地；完成或未接：收起
+  function syncQuestProps(){
+    for(const [id,obj] of Object.entries(questProps)){
+      const state=st.side[id];
+      obj.visible=state==='active'||(state==='ready'&&!PROP_PICKUP[id]);
+    }
+  }
+  import('./lib/quest-art.js').then((mod)=>{
+    questArt=mod;
+    for(const m of explorationMarkers){
+      try{
+        // 道具放在調查點旁（仍在 2.7 的互動半徑內）：站在調查點時不會被角色擋住；個別道具避開附近的布景（緞帶旁有水晶）
+        const [ox,oz]=PROP_OFFSET[m.id]||[1.5,0];
+        const obj=mod.createQuestPropArt?.(THREE,H.scene,{id:m.id,x:m.x+ox,z:m.z+oz,y:(m.ground||0)+0.12});
+        if(obj){if(!obj.parent)H.scene.add(obj);obj.visible=false;questProps[m.id]=obj;}
+      }catch(err){console.warn('quest prop',m.id,err);}
+    }
+    syncQuestProps();
+  }).catch((err)=>console.warn('quest-art.js 未載入，探索道具不顯示',err));
+  const resolveStagePoint=(value)=>typeof value==='function'?value():typeof value==='string'?world.stageAnchor?.(value):value;
+  const director=createDirector({
+    lock(on){H.cinematic=on;if(on){window.__papercraft?.steer(null);dispatchEvent(new Event('blur'));}},
+    reset(){H.cinematic=false;world.stageFocus=null;world.stageZoom=1;sceneFade.style.opacity=0;},
+    move:(id,to,dt)=>world.stageMove(id,resolveStagePoint(to),dt),
+    face:(id,target,angle)=>world.stageFace(id,target,angle),
+    go:to=>world.go(to),spawn:(id,at)=>world.stageSpawn(id,resolveStagePoint(at)),remove:id=>world.stageRemove(id),
+    camera:target=>{world.stageFocus=world.stageAnchor?.(target)||target;},zoom:value=>{world.stageZoom=value||1;},
+    emote:(id,icon,time)=>world.emote(id,icon,time),
+    pose:(id,state)=>{const b=bosses.find(x=>x.kind===id);if(b?.parts?.calm){b.parts.calm.visible=state!=='awake';b.parts.rage.visible=state==='awake';}},
+    fade(on,time){sceneFade.style.transitionDuration=time+'s';sceneFade.style.opacity=on?1:0;},
+    dialogue:pages=>new Promise(resolve=>storySay(pages,resolve)),
+    sound:()=>FX().ready('風',castPoint()),
+    follow(actor,target,dt){
+      const p=world.stagePosition(target),q=world.stagePosition(actor);
+      if(!p||!q||Math.hypot(p.x-q.x,p.z-q.z)<1.9)return;
+      const point=[p.x,p.z];
+      const previous=world.followTarget;
+      if(!previous||Math.hypot(previous[0]-p.x,previous[1]-p.z)>.9)world.followTarget=point;
+      world.stageMove(actor,world.followTarget,dt);
+    },
+    give:(id,n,key)=>story.ctx.grant(key,()=>storyApi.give(id,n)),
+    take:(id,n,key)=>story.ctx.grant(key,()=>count(id)>=n&&remove(id,n)),
+    quest:(id,value)=>{st.side[id]=value;save(st);},
+    affection:(id,n,key)=>story.ctx.grant(key,()=>residentGain(id,n)),
+    flag:(id,value)=>story.ctx.set(id,value),
+  });
+  const storySay = (pages, onEnd = null, staff = undefined) => {
+    const prev = talkDone;
+    talkDone = () => { prev?.(); onEnd?.(); };
+    sayTo(pages, true, staff);                                      // 劇情對話不因靠近門或其他互動點而自動關閉
+  };
+  // 不擋畫面的教學提示（不強制、不停止移動；點一下或幾秒後自動收起）
+  const hintEl = document.createElement('div'); hintEl.className = 'pc-hint'; hintEl.dataset.caption = t('小提示'); hintEl.hidden = true; root.appendChild(hintEl);
+  let hintTimer = 0;
+  const showHint = (text, secs = 9) => { hintEl.textContent = t(text); hintEl.hidden = false; clearTimeout(hintTimer); hintTimer = setTimeout(() => { hintEl.hidden = true; }, secs * 1000); };
+  hintEl.addEventListener('click', () => { hintEl.hidden = true; });
+  // 冒險者登記表：姓名＋兩種天生屬性（確認前不保存；所有數值直接讀魔法資料庫）
+  let reg = null;                                                   // { name, picks: [屬性], confirm, done(name, talents) }
+  const REG_EFFECT = { bind: '命中的一般魔物會被束縛', wet: '命中後目標濕潤、移動變慢', para: '命中後目標短暫麻痺', burn: '命中後目標持續燃燒', knock: '命中後把目標吹退', break: '命中後降低目標防禦', pierce: '命中時穿透部分防禦' };
+  function registerView() {
+    const card = (el) => {
+      const id = START_SPELLS[el], s = SPELLS[id], type = spellType(s), on = reg.picks.includes(el);
+      const power = type === 'heal' ? `治療 ${s.power}` : type === 'gather' ? '無傷害' : `基礎傷害 ${s.damage}`;
+      const use = type === 'gather' ? '把落點附近的月露薄荷與掉落物捲進背包，適合採集與撿拾。' : type === 'heal' ? '對自己施放，回復生命。' : `${REG_EFFECT[s.effect] || '對落點範圍造成傷害'}。`;
+      return `<button type="button" class="pc-reg-card ${on ? 'on' : ''}" data-reg-el="${el}" aria-pressed="${on}" style="--element:${ELEMENTS[el].color}">
+        <span class="el"><i>${ELEMENT_ICONS[el] || ELEMENTS[el].rune}</i><b>${el}屬性</b></span>
+        <span class="sp">${spellIcon(id)}<b>${s.name}</b><small>${TYPE_LABEL[type]}</small></span>
+        <span class="nums">${t(power)} · ${t('魔力')} ${s.cost}${s.range ? ` · ${t('射程')} ${s.range}` : ''}</span>
+        <span class="use">${use}${s.research?.note ? `<br><i>${escHTML(t(s.research.note))}</i>` : ''}</span></button>`;
+    };
+    const names = reg.picks.map((el) => t(SPELLS[START_SPELLS[el]].name));
+    const elements = reg.picks.map(t).join('、');
+    const waterWind = reg.picks.length === 2 && reg.picks.every((el) => spellType(SPELLS[START_SPELLS[el]]) !== 'attack');
+    const ready = reg.name.trim() && reg.picks.length === 2;
+    if (reg.confirm) return `<div class="pc-reg"><div class="pc-head"><h2>冒險者登記表・確認</h2><button class="pc-close" data-act="close">關閉 <span class="pc-kbd">Esc</span></button></div>
+      <div class="pc-reg-sheet"><p>姓名：<b data-no-i18n>${escHTML(reg.name.trim())}</b></p><p>天生魔法屬性：<b>${elements}</b></p><p>登記後立即習得：<b>${names.join('、')}</b></p>
+      <p class="pc-reg-note">確認後就會蓋上公會印章，姓名與天生屬性之後不能再更改。</p>
+      <div class="pc-reg-actions"><button class="pc-btn alt" data-reg-back>返回修改</button><button class="pc-btn" data-reg-ok>確定登記</button></div></div></div>`;
+    return `<div class="pc-reg"><div class="pc-head"><h2>冒險者登記表</h2><div class="pc-say">寫下名字，再選兩種你天生擅長的魔法屬性。</div><button class="pc-close" data-act="close">關閉 <span class="pc-kbd">Esc</span></button></div>
+      <label class="pc-reg-name">冒險者姓名 <input data-reg-name maxlength="12" placeholder="你的名字" value="${escHTML(reg.name)}"></label>
+      ${reg.locked ? `<p class="pc-reg-warn">你之前已經確定天生屬性為「${elements}」，登記時直接沿用，不需要重新選擇。</p>` : ''}
+      <p class="pc-reg-note">天生屬性只代表你擅長的魔法屬性（研究素材與費用較省、熟練較快）。其他屬性的魔法，日後仍可透過魔法研究習得。</p>
+      <div class="pc-reg-grid">${Object.keys(START_SPELLS).map(card).join('')}</div>
+      ${waterWind ? '<p class="pc-reg-warn">您目前選擇的兩種初始魔法皆不具備攻擊能力，建議購買武器進行戰鬥。</p>' : ''}
+      <div class="pc-reg-foot"><span>${t(`已選 ${reg.picks.length}／2`)}${names.length ? `　${t('即將獲得：')} ${names.join('、')}` : ''}</span><button class="pc-btn" data-reg-next ${ready ? '' : 'disabled'}>確認登記資料</button></div></div>`;
+  }
+  panel.addEventListener('input', (e) => { if (mode === 'register' && e.target.matches('[data-reg-name]')) { reg.name = e.target.value; const b = panel.querySelector('[data-reg-next]'); if (b) b.disabled = !(reg.name.trim() && reg.picks.length === 2); } });
+  panel.addEventListener('keydown', (e) => { if (mode === 'register' && e.target.matches('[data-reg-name]')) e.stopPropagation(); });
+  panel.addEventListener('click', (e) => {
+    if (mode !== 'register' || !reg) return;
+    const card = e.target.closest('[data-reg-el]');
+    if (card) {
+      if (reg.locked) return toast('你的天生屬性之前已經確定了，登記時沿用原本的屬性');
+      const el = card.dataset.regEl, i = reg.picks.indexOf(el);
+      if (i >= 0) reg.picks.splice(i, 1); else if (reg.picks.length < 2) reg.picks.push(el); else return toast('最多選擇兩種屬性；先點一張已選的卡片取消');
+      render(); return;
+    }
+    if (e.target.closest('[data-reg-next]')) { if (reg.name.trim() && reg.picks.length === 2) { reg.confirm = true; render(); } return; }
+    if (e.target.closest('[data-reg-back]')) { reg.confirm = false; render(); return; }
+    if (e.target.closest('[data-reg-ok]')) {
+      const name = reg.name.trim().slice(0, 12), talents = [...reg.picks], done = reg.done;
+      if (!name || talents.length !== 2 || new Set(talents).size !== 2 || !talents.every((el) => Object.hasOwn(START_SPELLS, el))) return;
+      reg = null; close(); done(name, talents);
+    }
+  });
+  // 劇情可用的遊戲功能（lib/story-ch1.js 透過 ctx.api 呼叫）
+  const storyApi = {
+    st, spells: SPELLS, items: ITEMS, guildHours: [GUILD_OPEN, GUILD_CLOSE], hhmm,
+    save: () => save(st), changed: () => hud(), toast, hint: showHint, key: keyText,
+    count: (id) => id === 'innVoucher' ? voucherCount() : count(id),
+    learned: (id) => learned(st.magic, id),
+    rank: () => rankOf(st.guild.pts), kills: (tpl) => st.done[tpl] || 0,
+    affinity: (npc) => st.residents[npc]?.points ?? null,
+    stage: world.stageAnchor,
+    point: (id) => world.stagePosition(id),
+    idle: () => !H.cinematic && !mode && !talk && !sleeping && !dying && !!H.hero && !shopLeaving,
+    say: (pages, onEnd) => storySay(pages, onEnd),
+    inside: () => world.inside, go: (place) => world.go(place),
+    shopOpen, guildOpen,
+    // 劇情獎勵：背包放不下就進暫存區，不會遺失
+    give(id, n = 1) {
+      if (!ITEMS[id]) return false;
+      const proto = newEntry(id);
+      if (!addEntry(proto, n)) { st.mailbox.push({ ...proto, n }); st.journal.item[id] = true; toast(`背包滿了，${ITEMS[id].name} 先放進暫存區（整理背包後會自動放回）`); }
+      commit(); return true;
+    },
+    // 休息完成時與劇情旗標一起儲存，以免券先扣而進度尚未存下。
+    take(id, n = 1) {
+      if (id !== 'innVoucher' || count(id) >= n) return remove(id, n);
+      const index = st.mailbox.findIndex(item => item.id === id && item.n >= n);
+      if (index < 0) return false;
+      const item = st.mailbox[index];
+      item.n -= n;
+      if (!item.n) st.mailbox.splice(index, 1);
+      return true;
+    },
+    sleep: (mins, msg, onDone, onAfter) => doSleep(mins, msg, onDone, onAfter),
+    // 既有存檔已在魔法研究選過天生屬性：沿用原本的屬性，登記只補姓名（不讓玩家重複設定）
+    openRegister(done) { if (mode) close(); const locked = st.magic.talentsChosen === true; reg = { name: '', picks: locked ? [...st.magic.talents] : [], locked, confirm: false, done }; open('register'); setTimeout(() => panel.querySelector('[data-reg-name]')?.focus(), 60); },
+    register(name, talents, spells) {
+      st.guild = { ...st.guild, reg: true, name, pts: st.guild.pts || 0 };
+      st.magic.talents = [...talents]; st.magic.talentsChosen = true;
+      for (const id of spells) {
+        const init = Math.round(capXP() * talentOf(SPELLS[id].element).initXP);
+        st.magic.records[id] = { trials: 0, ...(st.magic.records[id] || {}), xp: Math.max(st.magic.records[id]?.xp || 0, init), mastered: true };
+        if (!st.hot.includes(id)) { const slot = st.hot.indexOf(null); if (slot >= 0) st.hot[slot] = id; }
+        const page = st.magic.wheel.pages[0], wslot = page.indexOf(null);
+        if (!page.includes(id) && wslot >= 0) page[wslot] = id;
+      }
+      commit();
+    },
+    dummyAt: () => (world.dummy ? { x: world.dummy.x, z: world.dummy.z, room: world.dummy.room || 'outdoor' } : null),
+    slimeQuest,
+    weaponShop: () => open('shop', 'weapon'),
+    grantResearchMaterials(ctx) {
+      for (const r of teachingRecipes) {
+        if (learned(st.magic, r.id)) continue;
+        for (const [id, n] of Object.entries(recipeCosts(r).materials)) {
+          // 舊研究紀錄可能把消耗折到零，但放卡仍須持有一份素材。
+          if (n > 0 || count(id) === 0) ctx.grant('ms08_' + id, () => storyApi.give(id, Math.max(1, n)));
+        }
+      }
+    },
+    hasStoryCloak: () => ['storyCloak', 'travelCloak'].some((id) =>
+      count(id) > 0 || gid('cloak') === id || st.mailbox.some((e) => e.id === id)),
+    grantStoryCloak: (ctx) => ctx.grant('ms09_cloak', () => storyApi.give('storyCloak')),
+    chapterBanner: () => {
+      open('chapter');
+      setTimeout(() => { if (mode === 'chapter') close(); }, 3200);
+    },
+  };
+  story = createStory({ api: storyApi, chapters: [CHAPTER1] });
+  // 訓練木樁與練習用紙風車：只在「魔法的第一課」進行中出現；紙風車被撿走或過期就再放一個（沒有價值，不會變成可刷的資源）
+  let storyT = 0, storyPlace = world.inside;
+  const finishSide = (id) => {
+    const def=SIDE_QUESTS[id];
+    if(st.side[id]==='done')return;
+    if(def.reward) story.ctx.grant('side_'+id,()=>storyApi.give(def.reward));
+    residentGain(def.npc,def.award);
+    st.side[id]='done';save(st);hud();
+  };
+  const sideReady = (def) => story.isDone(def.main) && st.residents[def.npc].points>=def.min
+    && (!def.prior||st.side[def.prior]==='done');
+  const sceneOp = (op,opts={})=>({op,...opts});
+  const sideStep = (dt) => {
+    if(!H.hero||mode||sleeping||dying||H.cinematic)return;
+    const p=H.hero.group.position, bear=bosses.find(b=>b.kind==='bear');
+    if(!st.side.drawer&&world.inside==='inn'&&sideReady(SIDE_QUESTS.drawer)){
+      storySay([residentLine('rosanna','♪……這片好嫩。',{scene:[
+        sceneOp('cameraFocus',{target:'rosanna'}),sceneOp('faceTo',{actor:'rosanna',angle:3.14}),
+        sceneOp('emote',{actor:'rosanna',icon:'note'}),sceneOp('wait',{time:.65}),
+        sceneOp('faceTo',{actor:'rosanna',target:'hero'}),sceneOp('emote',{actor:'rosanna',icon:'alert'}),
+        sceneOp('wait',{time:.35}),
+      ]}),residentLine('rosanna','呀！你、你看到抽屜裡的嫩草了嗎？',{choices:[
+        ['我會替妳保密。',()=>drawerEnd('謝謝……新鮮的月露薄荷也很合我的口味。')],
+        ['原來妳喜歡嫩草呀。',()=>drawerEnd('嗯……新鮮的月露薄荷，我也很喜歡。')],
+      ]})]);
+      return;
+    }
+    // 賽洛斐爾好感 2 心：分享今天從艾爾維亞城進貨的次元道具箱（之後才在魔石店上架），順便讓玩家對王都產生好奇
+    if(!st.side.imports&&world.inside==='shop-stone'&&shopOpen('stone')&&!shopLeaving&&sideReady(SIDE_QUESTS.imports)){
+      const SE=(text,extra)=>residentLine('stone',t(text),extra), ME=(text)=>({who:'hero',text:t(text)});
+      const tail=[
+        SE('……說太多了。'),
+        SE('等你的冒險者等級再高一些，公會會發給你前往王都的通行證。到時候，你就能親眼看看。'),
+        SE('至於這個箱子……價格不便宜，要二十萬金幣。我只替你保留。',{scene:[sceneOp('emote',{actor:'stone',icon:'quiet'})]}),
+        SE('哪天你存夠了，再來找我。……我會把它擦得一塵不染，等你。',{then:()=>{finishSide('imports');toast(t('魔石店的商品多了「次元道具箱」'));return null;}}),
+      ];
+      storySay([
+        SE('……你來了。正好。',{scene:[
+          sceneOp('faceTo',{actor:'stone',target:'hero'}),sceneOp('emote',{actor:'stone',icon:'idea'}),
+          sceneOp('moveTo',{actor:'stone',to:()=>[p.x,p.z-2.2],timeout:4}),sceneOp('faceTo',{actor:'stone',target:'hero'}),sceneOp('faceTo',{actor:'hero',target:'stone'}),
+        ]}),
+        SE('今天早上，商隊從艾爾維亞城回來了。我託他們帶了一批貨。'),
+        SE('這些東西，我平常不會拿給客人看。……不過，你不一樣。'),
+        {who:'sys',text:t('（賽洛斐爾從櫃台下搬出一只刻著銀色紋路的木箱，小心地掀開蓋子。箱子裡什麼都沒有——卻深得看不見底。）')},
+        SE('王都魔導工坊的新作，「次元道具箱」。箱子裡摺疊著一個小小的空間。'),
+        SE('綁定之後，不論放進多少東西，背包都不會再被塞滿。'),
+        ME('裡面……真的有另一個空間？'),
+        SE('王都的空間魔法師說，那是「把一張紙摺到無限小」的術式。……我研究了三個晚上，也只看懂一半。'),
+        SE('艾爾維亞城就是這樣的地方。街上的魔導燈整夜不熄，魔導學院的鐘塔，比風鈴鎮的鐘塔還要高上三倍。'),
+        SE('市集裡賣的魔石，有些連我都叫不出名字。聽說還有人和魔物訂下契約，牽著牠們在大街上散步。'),
+        SE('城外的牧場養著綿鈴獸——走起路來，身上的毛會像風鈴一樣叮噹作響。露珊娜要是看見了，大概會高興得說不出話。',{choices:[
+          ['好想去艾爾維亞城看看。',()=>[SE('……我就知道你會這麼說。'),...tail]],
+          ['王都的魔石，比你磨的還好嗎？',()=>[SE('……切面還差得遠。',{scene:[sceneOp('emote',{actor:'stone',icon:'note'})]}),SE('不過，那裡的原石確實是好東西。哪天你進城，替我挑幾顆回來。'),...tail]],
+        ]}),
+      ]);
+      return;
+    }
+    if(!bear)return;
+    const grass=world.stageAnchor('bearGrass');
+    const nearGrass=!world.inside&&grass&&Math.hypot(p.x-grass[0],p.z-grass[1])<10;
+    if(!st.side.rescue&&nearGrass&&!bear.dead&&sideReady(SIDE_QUESTS.rescue)&&stats().hp>=100){
+      const home=bear.h.group.position;
+      storySay([residentLine('rosanna','這一帶的嫩草……呀！救、救命！',{scene:[
+        sceneOp('spawnActor',{actor:'rosanna',at:grass}),sceneOp('cameraFocus',{target:'rosanna'}),
+        sceneOp('emote',{actor:'rosanna',icon:'note'}),sceneOp('wait',{time:.55}),
+        sceneOp('cameraMove',{target:'bear'}),sceneOp('emote',{actor:'bear',icon:'sleep',time:2}),
+        sceneOp('moveTo',{actor:'rosanna',to:[home.x+3,home.z+1],timeout:3}),
+        sceneOp('emote',{actor:'bear',icon:'question'}),sceneOp('actorState',{actor:'bear',state:'awake'}),sceneOp('emote',{actor:'rosanna',icon:'shock'}),
+        sceneOp('parallel',{steps:[
+          sceneOp('moveTo',{actor:'rosanna',to:grass,timeout:3}),
+          sceneOp('moveTo',{actor:'bear',to:[grass[0]-3,grass[1]-1],timeout:3})
+        ]}),sceneOp('cameraFocus',{target:'hero'}),
+      ],then:()=>{st.side.rescue='battle';save(st);wakeBear(bear);toast('救援目標・擊退迷夢熊');return null;}})]);
+      return;
+    }
+    if(st.side.rescue==='battle'){
+      if(bear.dead){
+        st.side.rescue='escort';save(st);hud();
+        world.stageSpawn('rosanna',grass);
+        storySay([residentLine('rosanna','嗚……謝謝你。我、我可以跟著你回綿羊亭嗎？',{scene:[
+          sceneOp('cameraFocus',{target:'rosanna'}),sceneOp('emote',{actor:'rosanna',icon:'tear'}),sceneOp('wait',{time:.7}),
+        ]})]);
+      }else if(nearGrass&&bear.state==='calm')wakeBear(bear);
+    } else if(st.side.rescue==='escort'){
+      if(world.inside==='inn'){
+        storySay([residentLine('rosanna','終於回來了……這張綿羊亭休息券，請你收下！',{scene:[
+          sceneOp('faceTo',{actor:'rosanna',target:'hero'}),sceneOp('emote',{actor:'rosanna',icon:'heart'}),
+          sceneOp('playSound')
+        ],then:()=>{finishSide('rescue');toast('獲得綿羊亭休息券');return null;}})]);
+      } else if(!world.inside){
+        if(!world.stagePosition('rosanna')||nearGrass)world.stageSpawn('rosanna',nearGrass?grass:[p.x,p.z+2]);
+        const actor=world.stagePosition('rosanna');
+        if(actor&&Math.hypot(actor.x-p.x,actor.z-p.z)>2.6){
+          const old=world.escortTo;
+          if(!old||Math.hypot(old[0]-p.x,old[1]-p.z)>.9)world.escortTo=[p.x,p.z];
+          world.stageMove('rosanna',world.escortTo,dt);
+        }
+      }
+    }
+  };
+  const drawerEnd=(line)=>{
+    st.residents.rosanna.known.moonHerb=preference('rosanna','moonHerb',ITEMS.moonHerb.type);
+    finishSide('drawer');
+    return [residentLine('rosanna',line)];
+  };
+  const storyStep = (dt) => {
+    if (storyPlace !== world.inside) {
+      if (storyPlace === 'guild' && (mode === 'talk' || mode === 'register')) close();
+      if (storyPlace === 'shop-weapon' && mode === 'talk') endTalk();
+      storyPlace = world.inside;
+      if(storyPlace==='guild'&&!mode&&!st.story.flags.ms03_intro&&story.main()?.id==='MS01_03'){
+        const pages=story.talk('erin');if(pages)storySay(pages);
+      }
+    }
+    story.tick();
+    sideStep(dt);
+    if ((storyT -= dt) > 0) return; storyT = 0.5;
+    if (story.main()?.id === 'MS01_07') refreshBoard();
+    const lesson = story.main()?.wantsDummy === true, d = world.dummy;
+    if (d && lesson !== !!d.h._shown) { d.h._shown = lesson; world.show(d.h, lesson, 0.1); }
+    // 練習用紙風車不留在背包（任務道具不能丟）：用手撿起來的放回練習點，教學結束後收回
+    if (count('practicePinwheel') && !mode) { remove('practicePinwheel', count('practicePinwheel')); commit(); if (lesson && String(st.story.flags.startSpells || '').split(',').some((id) => SPELLS[id]?.kind === 'gather' && !st.story.flags['prac_' + id])) toast('艾琳把紙風車放回木樁旁了——用「微風採集」把它捲過來吧'); }
+    const room = d?.room || 'outdoor';
+    if (!lesson || !d || mapKey() !== room) return;
+    const ids = String(st.story.flags.startSpells || '').split(',');
+    const need = ids.some((id) => SPELLS[id] && spellType(SPELLS[id]) === 'gather' && st.story.flags['prac_' + id] !== true);
+    if (need && !st.ground.some((g) => g.id === 'practicePinwheel' && g.map === room && g.expires > Date.now())) {
+      spawnGround(newEntry('practicePinwheel'), 1, d.x + 2.4, d.z + 1.2, 'drop', 0.6);
+    }
+  };
+  // 練習用紙風車的標籤：教學進行中浮在紙風車上方，一眼就知道微風採集要捲的是哪個
+  const pinTag = document.createElement('div'); pinTag.className = 'pc-quest-marker pc-pin-tag'; pinTag.hidden = true; root.appendChild(pinTag);
+  const renderPinTag = () => {
+    const g = !mode && story.main()?.wantsDummy && st.ground.find((x) => x.id === 'practicePinwheel' && x.map === mapKey() && x.expires > Date.now());
+    pinTag.hidden = !g;
+    if (!g) return;
+    const [x, y] = toScreen(g.x, 1.6, g.z);
+    pinTag.style.transform = `translate(${x}px,${y}px)`;
+    const label = '▼ ' + t('練習用紙風車');
+    if (pinTag.textContent !== label) pinTag.textContent = label;
+  };
+  // 全新角色：開場站在食品店門口（第一次載入時放一次）
+  if (!st.story.legacy && !story.isDone('MS01_01') && !st.story.flags.placed) {
+    if(!world.inside){const p=world.stageAnchor?.('foodApproach');if(p)window.__papercraft?.place(...p);else world.go('town-shop-food');}
+    st.story.flags.placed=true;save(st);
+  }
+
   // 遊戲開始時：進行中的大掃除要把還沒掃的灰塵立起來，報到過的帳簿整理要把桌上的帳簿擺出來
   syncWorld(1);
   // 上次在倒下途中關掉了網頁：懲罰當時已經扣過，這裡只把復活做完、顯示結算
@@ -3675,21 +4692,36 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     'inn-beds': '走綿羊亭的樓梯上二樓，201、202、203 三間客房的床都要整理（靠近按 E）。', 'inn-sheets': '上二樓到指定的客房拆床單 → 旅館外面西邊院子的洗衣桶洗 → 旁邊的曬衣架晾。', 'inn-towels': '綿羊亭左前方的毛巾籃，按 E 開始摺。',
     'inn-register': '綿羊亭中間的小書桌上有住宿名冊，按 E 開始登記。', 'inn-lost': '撿起大廳各處的遺失物，再放進櫃台旁的失物招領箱。', 'inn-breakfast': '早上 5:00～10:00 到綿羊亭左後方的爐灶按 E：烤吐司、煎荷包蛋，做好三份早餐。' };
   const hintOf = (q) => q.def.tpl === 'docs' ? (q.checkin ? '到公會大廳左邊的桌子（帳簿和計算機），靠近按 E 開始核對。' : '先到廣場東北方紅屋頂的公會櫃台找艾琳報到。') : HINTS[q.def.tpl];
+  let logTab = 'main';
   function logView() {
     const act = actives(), done = Object.entries(st.done);
     const reward = (d) => `${moneyHTML(d.reward.money)}${(d.reward.items || []).map((id) => `＋${ITEMS[id].name}`).join('')}`;
-    return `<div class="pc-log"><div class="pc-head"><h2>任務清單</h2><div class="pc-say">第 ${st.clock.day} 天 ${hhmm(st.clock.min)}　·　進行中 ${act.length}/${BOARD.maxActive}　·　${st.guild.reg ? `冒險者 ${st.guild.name}（等級 ${rankOf(st.guild.pts)}）` : '尚未登記冒險者'}</div><button class="pc-close" data-act="close">關閉 <span class="pc-kbd" data-key-label="log">${keyText('log')}</span></button></div>
+    const status = story.status(1), current = status.current;
+    const main = `<div class="q"><h3>${t(status.number)}　${t(status.chapter)}</h3>
+      <p>${status.done ? '已完成' : '進行中'}</p>
+      ${current ? `<h3>${t(current.title)}</h3><p>${t(current.objective)}</p><p>${t('目標 NPC')} · ${t(current.npc)}<br>${t('位置')} · ${t(current.where)}</p>` : ''}
+      <button class="pc-btn alt" data-act="story-track" aria-pressed="${st.story.track}">${t('追蹤主線')} · ${t(st.story.track ? '開啟' : '關閉')}</button>
+      <ul>${status.steps.map((step) => `<li>${t(step.done ? '已完成' : step.current ? '進行中' : '未完成')} · ${t(step.title)}</li>`).join('')}</ul>
+      ${status.optional.map((step) => `<p>${t('選擇性教學')} · ${t(step.title)}<br>${t(step.objective)} (${t(step.where)})</p>`).join('')}</div>`;
+    const shopWork = shopJobs.list().map(id => `<div class="pc-card"><b>${shopJobs.title(id)}</b><span data-shop-job="${id}">${shopJobs.status(id)}</span></div>`).join('')
+      || `<p class="pc-empty">${jobText('目前沒有店家委託。|No active shop jobs.|受注中の店の依頼はありません。')}</p>`;
+    const guild = `
       ${act.length ? act.map((q) => { const d = q.def, [a, b] = progress(q), r = a >= b; return `<div class="q"><span class="pc-tag" style="background:${QTYPE[d.type]}">${d.type}</span><span class="pc-tag" style="background:#8a7a6a">第 ${d.day} 天的委託</span>
         <h3>${d.title}${r ? '　✔' : ''}</h3><div class="pc-desc">委託人：${d.client}</div><p>${d.desc}</p><div class="prog"><i style="width:${Math.round(a / b * 100)}%"></i></div>
         <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;font-weight:700"><span>進度 ${a} / ${b}</span><span>報酬：${reward(d)}</span></div>
         <div class="hint">${r ? (d.inn ? '✔ 條件達成！回綿羊亭櫃台找露珊娜回報（24 小時營業）' : '✔ 條件達成！回廣場東北方紅屋頂的冒險者公會找艾琳回報（營業 9:00～22:00）') : '提示：' + hintOf(q)}</div></div>`; }).join('')
         : `<div class="pc-empty">目前沒有接取的任務。到冒險者公會的任務公佈欄看看吧！（營業 9:00～22:00）</div>`}
-      ${done.length ? `<p class="pc-sub" style="margin-top:14px">完成紀錄</p><div class="pc-desc">${done.map(([tpl, n]) => `${QUEST_TPL[tpl] ? QUEST_TPL[tpl](qrng(1)).title : tpl}（${n} 次）`).join('、')}</div>` : ''}</div>`;
+      ${done.length ? `<p class="pc-sub" style="margin-top:14px">完成紀錄</p><div class="pc-desc">${done.map(([tpl, n]) => `${QUEST_TPL[tpl] ? QUEST_TPL[tpl](qrng(1)).title : tpl}（${n} 次）`).join('、')}</div>` : ''}`;
+    return `<div class="pc-log"><div class="pc-head"><h2>任務清單</h2><div class="pc-say">${t(`第 ${st.clock.day} 天 ${hhmm(st.clock.min)}`)} · ${t('公會委託')} ${guildSlotCount()}/${BOARD.maxActive} · ${st.guild.reg ? `<span>${t('冒險者')}</span> <span data-no-i18n>${researchEscape(st.guild.name)}</span> · ${t('等級')} ${rankOf(st.guild.pts)}` : t('尚未登記冒險者')}</div><button class="pc-close" data-act="close">關閉 <span class="pc-kbd" data-key-label="log">${keyText('log')}</span></button></div>
+      <nav class="pc-tabs" aria-label="任務分類">${[['main', '主線劇情'], ['side', '支線劇情'], ['guild', '公會委託'], ['shop', jobText('店家委託|Shop jobs|店の依頼')]].map(([id, name]) => `<button class="pc-tab ${id === logTab ? 'on' : ''}" data-act="log-tab" data-tab="${id}" aria-pressed="${id === logTab}">${name}</button>`).join('')}</nav>
+      ${logTab === 'main' ? main : logTab === 'guild' ? guild : logTab === 'shop' ? shopWork : ([ ...Object.entries(EXPLORATIONS).filter(([id])=>st.side[id]).map(([id,d])=>`<div class="pc-card"><b>${d.title}</b><span>${st.side[id]==='done'?t('已完成'):st.side[id]==='ready'?returnLine(d.npc):t(routes[id])}</span>${st.side[id]!=='done'?`<span>${rewardLine(20,800)}</span>`:''}${st.side[id]==='active'?`<button class="pc-btn" data-act="quest-track" data-quest="${id}">追蹤調查點</button>`:''}</div>`),
+        ...Object.entries(SHOP_JOBS).filter(([id])=>st.residents[id].jobDay>st.residents[id].jobDone||st.residents[id].jobDone===st.clock.day).map(([id,d])=>`<div class="pc-card"><b>${d.title}</b>${st.residents[id].jobDay<=st.residents[id].jobDone?'<span>已完成</span>':`<span>${t(ITEMS[d.item].name)} ${Math.min(count(d.item),d.amount)}/${d.amount}</span><span>${count(d.item)>=d.amount?returnLine(id):t(jobRoutes[id])}</span><span>${rewardLine(jobReward(id),d.reward)}</span>`}</div>`),
+        ...Object.entries(SIDE_QUESTS).filter(([id])=>st.side[id]).map(([id,d])=>`<div class="pc-card"><b>${d.title}</b><span>${st.side[id]==='done'?'已完成':st.side[id]==='battle'?'擊退迷夢熊':'陪露珊娜返回綿羊亭'}</span></div>`)].join('')||'<p class="pc-empty">目前沒有支線劇情。</p>')}</div>`;
   }
 
   // ---- 鍵盤 -------------------------------------------------------------------------------------------------------
   const MOVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
-  let shiftDown = false;
+  let shiftDown = false, touchRun = false;
   // Shift: read from every key event's modifier state too (an input method can swallow the Shift key's own event)
   addEventListener('keyup', (e) => { shiftDown = e.code === 'ShiftLeft' || e.code === 'ShiftRight' ? false : e.shiftKey; }, true);
   addEventListener('blur', () => { shiftDown = false; });
@@ -3705,6 +4737,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     }
     shiftDown = e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.key === 'Shift' ? true : e.shiftKey;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if(H.cinematic&&mode!=='talk'){e.preventDefault();return;}
     if (mode === 'research' && (discovery || (e.code === 'Escape' && e.repeat))) {
       if (e.code === 'Escape') { e.preventDefault(); if (!e.repeat && discovery) dismissResearchDiscovery(); }
       return;
@@ -3714,7 +4747,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       return;
     }
     if (dying || sleeping) { if (MOVE.has(e.code)) { e.stopImmediatePropagation(); e.preventDefault(); } return; }
-    if (mode === 'death') {
+    if (mode === 'death' || mode === 'chapter') {
       if (e.code === 'Escape') { e.preventDefault(); close(); }
       else if (MOVE.has(e.code)) { e.stopImmediatePropagation(); e.preventDefault(); }
       return;
@@ -3755,6 +4788,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     if (e.code === st.settings.keys.research && !e.repeat) { if (openResearch()) e.preventDefault(); return; }
     if (['shop', 'craft', 'research'].includes(mode) && Object.values(st.settings.keys).includes(e.code)) { e.preventDefault(); return; }
     if (e.code === st.settings.keys.bag && !e.repeat) { e.preventDefault(); if (mode === 'bag') close(); else open('bag'); return; }
+    if (e.code === st.settings.keys.abilities && !e.repeat) { e.preventDefault(); if (mode === 'abilities') close(); else open('abilities'); return; }
     if (e.code === st.settings.keys.gear && !e.repeat) { e.preventDefault(); if (mode === 'gear') close(); else open('gear'); return; }
     if (e.code === st.settings.keys.journal && !e.repeat) { e.preventDefault(); if (mode === 'journal') close(); else open('journal'); return; }
     if (e.code === st.settings.keys.log && !e.repeat) { e.preventDefault(); if (mode === 'log') close(); else open('log'); return; }
@@ -3770,6 +4804,12 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   // 主角：滑鼠左鍵往游標方向攻擊。弓：箭朝點擊方向飛；法杖：在點擊處展開魔法陣；劍、匕首：只砍左右兩側，要靠近並與魔物平行才打得到
   // 魔物：受到威脅（靠近、被打）會蓄力（頭上出現「！」）後射出彈幕；被打中才扣血，走開或衝刺就能閃躲
   const scene = H.scene, v = new THREE.Vector3(), canvas = H.renderer.domElement;
+  const staffBubble = document.createElement('div');
+  staffBubble.className = 'pc-staff-bubble';
+  staffBubble.textContent = '請稍等一下！';
+  staffBubble.hidden = true;
+  root.appendChild(staffBubble);
+  let staffWaiting = null;
   const toScreen = (x, y, z) => { v.set(x, y, z).project(H.camera); const r = canvas.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height, v.z]; };
   const floatText = (x, y, z, text, cls = '') => { const [sx, sy] = toScreen(x, y, z); const d = document.createElement('div'); d.className = 'pc-float ' + cls; d.textContent = text; d.style.left = sx + 'px'; d.style.top = sy + 'px'; root.appendChild(d); setTimeout(() => d.remove(), 950); };
   const floatAt = (it, text, cls) => floatText(it.x, it.y || 2, it.z, text, cls);
@@ -3779,6 +4819,48 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   slashEdge.scale.setScalar(1.06); slashEdge.position.z = -0.02; slash.add(slashEdge, slashFill); slash.visible = false; scene.add(slash);
   const ringShape = new THREE.Shape(); ringShape.absarc(0, 0, 1, 0, Math.PI * 2, false); const hole = new THREE.Path(); hole.absarc(0, 0, 0.8, 0, Math.PI * 2, true); ringShape.holes.push(hole);
   const ring = new THREE.Mesh(new THREE.ShapeGeometry(ringShape, 48), paperMat('#c9b8f0')); ring.rotation.x = -Math.PI / 2; ring.visible = false; scene.add(ring);
+  const aimGuide = (width) => {
+    const mesh = new THREE.Mesh(new THREE.RingGeometry(1 - width, 1, 96),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: .32, depthWrite: false, side: THREE.DoubleSide }));
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.visible = false;
+    scene.add(mesh);
+    return mesh;
+  };
+  const castRangeGuide = aimGuide(.017), castAreaGuide = aimGuide(.045);
+  const castLineGuide = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ transparent:true, opacity:.17, depthWrite:false, side:THREE.DoubleSide }));
+  castLineGuide.rotation.order = 'YXZ';
+  castLineGuide.rotation.x = -Math.PI / 2;
+  castLineGuide.visible = false;
+  scene.add(castLineGuide);
+  const updateCastGuides = () => {
+    const spell = preparing?.charging && !mode && !dying && SPELLS[preparing.id];
+    castRangeGuide.visible = Boolean(spell?.range);
+    castAreaGuide.visible = castLineGuide.visible = false;
+    if (!spell?.range) return;
+    const hp = H.hero.group.position, aim = preparing.aim;
+    const tint = ELEMENTS[spell.element].color;
+    castRangeGuide.position.set(hp.x, hp.y + .045, hp.z);
+    castRangeGuide.scale.setScalar(spell.range);
+    castRangeGuide.material.color.set(tint);
+    if (!aim || !spell.radius) return;
+    const dx = aim.x-hp.x, dz = aim.z-hp.z, length = Math.hypot(dx,dz);
+    const inRange = length <= spell.range;
+    if (spell.kind === 'line' && length > .01) {
+      castLineGuide.visible = true;
+      castLineGuide.material.color.set(inRange ? tint : '#b44043');
+      castLineGuide.position.set((hp.x+aim.x)/2, hp.y+.06, (hp.z+aim.z)/2);
+      castLineGuide.rotation.y = Math.atan2(dx,dz);
+      castLineGuide.scale.set(2*spell.radius,length,1);
+      return;
+    }
+    castAreaGuide.visible = true;
+    castAreaGuide.material.color.set(inRange ? tint : '#b44043');
+    castAreaGuide.material.opacity = inRange ? .55 : .72;
+    castAreaGuide.position.set(aim.x, (H.walk?.surface(aim.x, aim.z)?.y || 0) + .075, aim.z);
+    castAreaGuide.scale.setScalar(spell.radius);
+  };
   // 魔法特效與音效（magic-fx.js）：動態載入；載入失敗時遊戲照常運作，只是沒有魔法特效
   import('./magic-fx.js').then((m) => { mfx = m.createMagicFx({ THREE, scene, camera: H.camera, sharp: H.sharpFx, volume: () => st.settings.magicVol ?? 0.6 }); })
     .catch((err) => console.warn('魔法特效載入失敗：', err));
@@ -3797,17 +4879,24 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const makeShot = (color) => { const g = new THREE.Group(); const e = new THREE.Mesh(shotEdge, paperMat('#3a2412')); const f = new THREE.Mesh(shotGeo, paperMat(color)); const hl = new THREE.Mesh(new THREE.CircleGeometry(0.11, 10), paperMat('#ffffff')); e.position.z = -0.01; hl.position.set(-0.1, 0.1, 0.01); g.add(e, f, hl); return g; };
   const fxList = [], shots = [];
   const status = { slow: 0, poison: 0, poisonTick: 0, stink: 0, bind: 0, stun: 0 };
-  let cool = 0, flipUntil = 0, flipSide = 1;
+  let cool = 0, flipUntil = 0, flipSide = 1, aimHeading;
   const lvMul = (lv) => 1 + 0.15 * (lv - 1);
   const foes = foeList.map((f) => {
     const key = f.kind === 'spirit' ? 'spirit' : (FOES[f.variant] ? f.variant : 'blue'), D = FOES[key];
     const lv = D.lv[0] + Math.floor(Math.random() * (D.lv[1] - D.lv[0] + 1)), max = Math.round(D.hp * lvMul(lv));
     return { ...f, key, D, lv, max, hp: max, dead: false, home: f.h.group.position.clone(), respawn: 0, aggro: 0, cd: 1 + Math.random() * 2, wind: 0, hurtAt: -9 };
   });
-  const facing = () => (H.hero && H.hero.pivot.scale.x < 0 ? -1 : 1);
+  const facing = () => H.heroTurn === 'directional' ? (H.heroFacing ?? 1) : (H.hero && H.hero.pivot.scale.x < 0 ? -1 : 1);
   const camRight = () => new THREE.Vector3(1, 0, 0).applyQuaternion(H.camera.quaternion).setY(0).normalize();
+  const combatStoryHint = () => {
+    if (world.inside || st.story.flags.ms07_combat || !story.isDone('MS01_03') || st.story.legacy ||
+        Object.hasOwn(st.story.chapters, 1)) return;
+    story.ctx.set('ms07_combat');
+    showHint(`裝備武器後短按左鍵普攻，選擇魔法後長按左鍵詠唱。WASD 移動、Shift 衝刺。留意生命與魔力，可從快捷欄吃食物，靠近掉落物按 E 拾取。`, 16);
+  };
   const hurt = (d, why, killer) => {
     if (dying || sleeping || clock < safeUntil) return;                        // 倒下中、復活保護中不再受傷
+    if (killer) combatStoryHint();
     if (ward.until > clock && ward.hp > 0) {
       const absorbed = Math.min(d, ward.hp), pos = H.hero.group.position;
       ward.hp -= absorbed; d -= absorbed;
@@ -3893,6 +4982,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
         else if (em < 1) floatText(p.x, f.D.y + 1.4, p.z, `${f.D.element}屬性抵抗`, 'resist');
       }
     }
+    combatStoryHint();
     if (f.boss) { hitBoss(f, dmg, dir, opts); return dmg; }
     f.hp -= dmg; f.hurtAt = clock; f.aggro = clock + 10; floatText(p.x, D.y, p.z, dmg, opts.raw ? 'burn' : '');
     if (!opts.raw && !opts.knock && (f.kind === 'slime' || f.kind === 'beetle') && moveMulOf(f) > 0) { p.x += dir.x * 0.8; p.z += dir.z * 0.8; }
@@ -3905,7 +4995,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const foeDown = (f) => {
     if (f.dead) return;
     const p = f.h.group.position, D = f.D;
-    f.dead = true; f.wind = 0; f.h.pivot.rotation.z = 0; f.respawnGM = worldMin() + (RESPAWN_GM[f.kind] || 5); st.kills++; st.journal.monster[f.key] = true;
+    f.dead = true; f.wind = 0; f.h.pivot.rotation.z = 0; f.respawnGM = worldMin() + (RESPAWN_GM[f.kind] || 5); st.kills++; addXP(25 + 5 * f.lv); st.journal.monster[f.key] = true;
     clearStatuses(f);
     world.show(f.h, false, 0.05);
     const m = D.money[0] + Math.floor(Math.random() * (D.money[1] - D.money[0])); st.money += m; floatText(p.x, D.y + 0.8, p.z, `+${moneyText(m)}`, 'gold');
@@ -4005,6 +5095,11 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const spawnGround = (proto, n, x, z, src, spread = GROUND.scatter) => {
     let spot = findSpot(x, z, spread);
     if (!spot && H.hero) { const hp = H.hero.group.position; spot = findSpot(hp.x, hp.z, 1.2); }   // 死亡點附近都走不到：改放在主角腳邊
+    if (!spot && H.hero && (src === 'foe' || src === 'boss')) {
+      // Surface probes can reject the edge of the platform the hero is already standing on.
+      const { x, z } = H.hero.group.position;
+      spot = { x, z };
+    }
     if (!spot) return null;
     const { n: _n, ...item } = proto; void _n;
     const g = { uid: newUid(), ...item, n, map: mapKey(), x: spot.x, z: spot.z, src, expires: Date.now() + GROUND.life[src] * 1000 };
@@ -4092,7 +5187,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     if (!near.length) { pickupEl.style.display = 'none'; return; }
     const g = near[0], it = ITEMS[g.id], [sx, sy] = toScreen(g.x, 2.2, g.z), total = near.length > 1 ? `（範圍內 ${near.length} 堆）` : '';
     const html = `<span class="ico">${iconSVG(it)}</span><b>${it.name}${g.q && g.q !== '標準' ? `（${g.q}）` : ''}</b><span class="n">×${g.n}${total}</span><span class="key">E 拾取</span>`;
-    if (pickupEl.innerHTML !== html) pickupEl.innerHTML = html;
+    setMarkup(pickupEl, html);
     pickupEl.style.display = ''; pickupEl.style.left = sx + 'px'; pickupEl.style.top = sy + 'px';
   };
 
@@ -4156,9 +5251,10 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     const T = (cx !== undefined && aimAt(cx, cy)) || hp.clone().addScaledVector(R, facing() * 3);
     const dx = T.x - hp.x, dz = T.z - hp.z, dl = Math.hypot(dx, dz) || 1, dir = new THREE.Vector3(dx / dl, 0, dz / dl);
     const side = Math.sign(dir.x * R.x + dir.z * R.z) || facing();
+    aimHeading = Math.atan2(dir.x, dir.z);
     flipSide = side; flipUntil = clock + 0.4;                   // she turns toward the click for the swing
     const base = s.atk;                                           // 普攻都是物理攻擊（法杖的魔力加成只用在魔法上）
-    const roll = () => Math.max(1, Math.round(base * (0.8 + Math.random() * 0.4)));
+    const roll = () => Math.max(1, Math.round(base * (0.8 + Math.random() * 0.4) * (s.crit && Math.random() < s.crit ? 1.5 : 1)));
     const reach = (w && w.range) || 2.6;
     const alive = targets();
     if (swing) fxList.push({ t: 0, dur: 0.3, update: (k) => { swing.rotation.z = -Math.sin(Math.min(1, k) * Math.PI) * 0.35; } });
@@ -4186,7 +5282,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   };
   // 左鍵（第 03、17 節）：按下時不攻擊；放開時依按壓長度決定普攻或施法。羅盤開著、點在介面上都不會觸發背景攻擊
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || !e.isPrimary || press || wheel || mode || dying || sleeping) return;
+    if (e.button !== 0 || (!e.isPrimary && e.pointerType !== 'touch') || press || wheel || mode || dying || sleeping || H.cinematic) return;
     press = { id: e.pointerId, t: clock, x: e.clientX, y: e.clientY, phase: 'wait' };
     try { canvas.setPointerCapture(e.pointerId); } catch { /* 觸控筆等不支援 */ }
   });
@@ -4199,7 +5295,13 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     if (!press || e.pointerId !== press.id) return;
     const ph = press.phase; press = null;
     if (cancel) { stopCharge(); return; }
-    if (ph === 'wait' || ph === 'plain') attack(e.clientX, e.clientY);   // 短按（或沒選魔法）＝武器普攻
+    if (ph === 'wait' || ph === 'plain') {
+      const candidate=interactionAt(H.hero.group.position), target=candidate?.kind==='npc'&&world.staffMesh?.(candidate);
+      const rect=canvas.getBoundingClientRect();
+      ndc.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);
+      if(target&&(ray.setFromCamera(ndc,H.camera),ray.intersectObject(target,true).length))interact(candidate);
+      else attack(e.clientX,e.clientY);
+    }   // 短按（或沒選魔法）＝武器普攻
     else if (ph === 'chant') releaseCharge(aimAt(e.clientX, e.clientY));
     // 'blocked'（冷卻中、魔力不足）：只提示，不轉普攻
   };
@@ -4214,7 +5316,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     shots.push({ mine: false, f, mesh: m, dir: new THREE.Vector3(dx / dl, 0, dz / dl), speed: D.speed, left: D.range + 3, r: 0.85, y });
   };
   const struck = (f) => {
-    const D = f.D, def = stats().def;
+    const D = f.D, def = stats().magicDef;
     let dmg = Math.max(1, Math.round(D.atk * lvMul(f.lv) - def * 0.5));
     if (D.effect === 'acid') dmg += 1;
     if (D.effect === 'slow') status.slow = clock + 2.2;
@@ -4237,15 +5339,27 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   const bossHurt = (b, raw, why, extra, element = b.D.element) => {
     if (b.dead || !b.engaged || world.inside) return;
     const s = stats(), resist = element === '火' ? s.fireResist : 0;
-    hurt(Math.max(1, Math.round((raw - s.def * 0.5) * (1 - resist))), why, b.D.name);
+    hurt(Math.max(1, Math.round((raw - (element ? s.magicDef : s.def) * 0.5) * (1 - resist))), why, b.D.name);
     if (!dying) extra?.();
   };
-  const camR = () => camRight();
-  const faceTo = (b, x) => { const R = camR(), s = Math.sign((x - b.h.group.position.x) * R.x) || 1; if (b.kind === 'king') b.h.group.scale.x = -s; };   // the beetle king's art faces left
+  const faceTo = (b, x, z) => {
+    const group = b.h.group;
+    const dx = x - group.position.x, dz = z - group.position.z;
+    if (group.userData.directional) {
+      if (Math.hypot(dx, dz) > 0.001) group.userData.facingHeading = Math.atan2(dx, dz);
+    } else if (b.kind === 'king') {
+      group.scale.x = -(Math.sign(dx * camRight().x) || 1);
+    }
+  };
   const moveToward = (b, tx, tz, speed, dt, steer = true) => {
     if (controlled(b)) return;
     const p = b.h.group.position, dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz);
-    const step = Math.min(d, speed * moveMulOf(b) * dt);
+    // 起步加速（約 0.2 秒到全速）：停了一陣子再走時不會瞬間全速衝出去
+    const vmax = speed * moveMulOf(b);
+    if (clock - (b.moveAt ?? -9) > 0.15) b.moveV = 0;
+    b.moveAt = clock;
+    b.moveV = Math.min(vmax, (b.moveV || 0) + vmax * 5 * dt);
+    const step = Math.min(d, Math.max(b.moveV, vmax * 0.2) * dt);
     if (step < .001) return;
     const heading = Math.atan2(dz, dx), ai = b.D.ai;
     const offsets = steer && b.routeOffset
@@ -4256,7 +5370,9 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       // 轉向時先查看前方地面，避免每一幀在障礙邊緣來回。
       const probe = steer ? Math.max(step, Math.min(d, ai.probe)) : step;
       if (!walkable(x, z) || !walkable(p.x + Math.cos(a) * probe, p.z + Math.sin(a) * probe)) continue;
-      p.x = x; p.z = z; if (steer) b.routeOffset = offset; faceTo(b, tx); return;
+      // 八面向角色走路時的面向交給平滑後的移動方向（不吃每一幀繞障礙的小偏移）；站定出手時才用 faceTo 直接轉向
+      if (b.h.group.userData.directional) delete b.h.group.userData.facingHeading; else faceTo(b, x, z);
+      p.x = x; p.z = z; if (steer) b.routeOffset = offset; return;
     }
   };
   const setBearForm = (b, rage) => {
@@ -4276,7 +5392,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     if (b.dead) return;
     const p = b.h.group.position, D = b.D;
     clearStatuses(b);
-    b.dead = true; b.act = null; b.lunge = null; b.returning = false; b.engaged = false; b.h.pivot.rotation.z = 0; b.respawnGM = worldMin() + D.respawnGM; st.kills++; st.journal.monster[b.key] = true;
+    b.dead = true; b.act = null; b.lunge = null; b.returning = false; b.engaged = false; b.h.pivot.rotation.z = 0; b.respawnGM = worldMin() + D.respawnGM; st.kills++; addXP(400); st.journal.monster[b.key] = true;
     world.show(b.h, false, 0.1);
     const m = D.money[0] + Math.floor(Math.random() * (D.money[1] - D.money[0])); st.money += m;
     const got = dropLoot(D.drops, p, 'boss');
@@ -4417,14 +5533,14 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
         if (b.act.t >= b.act.dur) { b.h.pivot.rotation.z = 0; const a = b.act; b.act = null; a.go(); }
         continue;
       }
-      faceTo(b, hp.x);
+      faceTo(b, hp.x, hp.z);
       b.cd -= dt; if (b.cd <= 0 && !mode) chooseAct(b, hp, d);
       if (!b.act && d > ai.stop) moveToward(b, hp.x, hp.z, ai.speed, dt);
     }
     if (shown && (shown.engaged || shown.state === 'calm') && !world.inside) {
       const b = shown, sleeping = b.state === 'calm';
       const html = `<div class="bn"><span class="rk">${b.D.rank}</span>${b.D.name}${stIcons(b)}${sleeping ? '<small>（熟睡中…… 不要吵醒牠）</small>' : b.act ? `<small class="warn">${b.act.label ? b.act.label + '準備中！' : '蓄力中！'}</small>` : ''}</div><div class="hb"><i style="width:${Math.max(0, b.hp / b.max * 100)}%"></i></div><div class="hn">${Math.max(0, Math.ceil(b.hp))} / ${b.max}　·　${b.D.area}</div>`;
-      if (bossBar.innerHTML !== html) bossBar.innerHTML = html; bossBar.classList.add('on');
+      setMarkup(bossBar, html); bossBar.classList.add('on');
     } else bossBar.classList.remove('on');
   };
 
@@ -4469,6 +5585,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   function settingsView() {
     const v = Math.round(st.settings.stepVol * 100);
     return `<div class="pc-settings"><div class="pc-head"><h2>設定</h2><div class="pc-say">設定會存在這個瀏覽器裡。</div><button class="pc-close" data-act="close">關閉 <span class="pc-kbd">Esc</span></button></div>
+      <div class="row">${languageSelect()}<button class="pc-btn alt" data-set="language">套用語言（返回標題）</button></div>
       <div class="row"><span>腳步聲音量</span><input type="range" min="0" max="100" step="5" value="${v}" data-set="stepVol"><span class="val" id="pc-stepval">${v ? v + '%' : '關閉'}</span>
         <span class="note">拖到最左邊就是關閉腳步聲。</span></div>
       <div class="row"><span>試聽</span><span style="display:flex;gap:8px"><button class="pc-btn" data-set="tryWalk">走路</button><button class="pc-btn" data-set="tryRun">奔跑</button></span><span></span></div>
@@ -4476,6 +5593,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
         <span class="note">蓄力完成、施法與命中的聲音。</span></div>
       <div class="row"><span>按鍵設定</span><div class="pc-key-settings">${Object.entries(KEY_LABELS).map(([k,label]) =>
         `<button class="pc-btn alt" data-bind-key="${k}">${label}　${binding === k ? '請按新鍵' : keyText(k)}</button>`).join('')}</div><button class="pc-btn alt" data-set="resetKeys">恢復預設</button><div class="note">WASD、方向鍵、Shift、滑鼠左鍵、Esc、Tab、數字鍵、E 與摺毛巾用的 R 為固定操作。</div></div>
+      <div class="row"><span>畫質</span><button class="pc-btn alt" data-set="quality">${H.lite?'流暢模式・切換至精緻':'精緻模式・切換至流暢'}（重新載入）</button></div>
       <div class="row"><span>鏡頭</span><button class="pc-btn alt" data-set="zoomReset">恢復預設縮放</button></div>
       <div class="row"><span>文書工作</span><span style="display:flex;gap:8px"><button class="pc-btn ${st.settings.docMode !== 'keys' ? '' : 'alt'}" data-set="docHand">✏️ 手作模式</button><button class="pc-btn ${st.settings.docMode === 'keys' ? '' : 'alt'}" data-set="docKeys">⌨️ 鍵盤輸入</button></span><span></span>
         <span class="note">文書工作畫面裡也可以隨時切換。</span></div></div>`;
@@ -4490,6 +5608,19 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     if (key) { binding = key.dataset.bindKey; render(); return; }
     const b = e.target.closest('[data-set]'); if (!b) return; const k = b.dataset.set;
     if (k === 'tryWalk' || k === 'tryRun') { const run = k === 'tryRun'; for (let i = 0; i < 4; i++) setTimeout(() => footsteps.play({ foot: i & 1, run, force: true }), i * (run ? 260 : 420)); }
+    else if (k === 'language') {
+      const selected = panel.querySelector('[data-language]').value;
+      if (selected === getLanguage()) return;
+      save(st);
+      setLanguage(selected);
+      location.reload();
+    }
+    else if(k==='quality'){
+      const value=H.lite?'high':'low',url=new URL(location.href);
+      try{localStorage.setItem('paper-quality',value);url.searchParams.delete('quality');}
+      catch{url.searchParams.set('quality',value);}
+      save(st);location.assign(url);
+    }
     else if (k === 'zoomReset') { world.zoom?.reset(); toast('已恢復預設鏡頭縮放'); }
     else if (k === 'resetKeys') { binding = null; st.settings.keys = { ...KEYS }; updateKeyHints(); commit(); toast('已恢復預設按鍵'); }
     else if (k === 'docHand' || k === 'docKeys') { st.settings.docMode = k === 'docKeys' ? 'keys' : 'hand'; save(st); render(); }
@@ -4506,20 +5637,48 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
   function renderClock() {
     const m = st.clock.min, day = m >= 6 * 60 && m < 18.5 * 60, el = $('pc-clock');
     const html = `<span style="font-size:16px">${day ? '☀' : '☾'}</span>第 ${st.clock.day} 天 ${hhmm(m)}`;
-    if (el && el.innerHTML !== html) el.innerHTML = html;
+    setMarkup(el, html);
   }
   const renderFocus = () => {
-    const el = $('pc-focus'), value = `專注 ${Math.floor(focus)}/${MAGIC.focusMax}`;
+    const el = $('pc-focus'), value = `${t('專注')} ${Math.floor(focus)}/${maxFocus()}`;
     if (el.textContent !== value) el.textContent = value;
   };
   // 即時播放與測試逐幀推進都走這裡，命中、狀態與特效在同一畫面結算。
+  // 回報的居民在哪：街上看得到就指向本人，在店裡就指向那間店的門（公會、旅館、四間店）
+  const RETURN_DOORS = { erin:'guildDoor', rosanna:'innDoor', food:'shopDoor_food', weapon:'shopDoor_weapon', stone:'shopDoor_stone', tailor:'shopDoor_tailor' };
+  const returnTarget = (npc) => {
+    const actor = world.stageActor?.(npc);
+    if (actor?.visible && !world.inside) return { x:actor.position.x, z:actor.position.z };
+    const door = H.spots[RETURN_DOORS[npc]];
+    return door ? { x:door[0], z:door[1] } : null;
+  };
+  function renderQuestMarker() {
+    syncQuestProps(); renderPinTag();
+    const valid = (k) => k && (st.side[k]==='active' || st.side[k]==='ready') && explorationMarkers.some(m=>m.id===k);
+    if (trackedExploration && !valid(trackedExploration)) trackedExploration = null;
+    const key=trackedExploration ?? explorationMarkers.find(m=>st.side[m.id]==='active')?.id ?? explorationMarkers.find(m=>st.side[m.id]==='ready')?.id;
+    const ready = key && st.side[key]==='ready';
+    const m=key && (ready ? returnTarget(EXPLORATIONS[key].npc) : st.side[key]==='active' && explorationMarkers.find(m=>m.id===key));
+    questMarker.hidden=!m || !!world.inside || !!mode;
+    if (questMarker.hidden) return;
+    const [x,y]=toScreen(m.x,2.8,m.z), bounds=canvas.getBoundingClientRect();
+    const left=Math.max(bounds.left+72,Math.min(bounds.right-72,x));
+    const top=Math.max(bounds.top+56,Math.min(bounds.bottom-65,y));
+    questMarker.style.transform=`translate(${left}px,${top}px)`;
+    const heading=Math.abs(x-left)>Math.abs(y-top) ? (x<left?'←':'→') : (y<top?'↑':'↓');
+    const label=(left===x&&top===y?'◆':heading)+' '+(ready ? `${t('回報')} · ${t(npcProfiles[EXPLORATIONS[key].npc].name)}` : t(EXPLORATIONS[key].destination));
+    if (questMarker.textContent!==label) questMarker.textContent=label;
+  }
   const tick = (_time, dt, elapsed) => {
+    if(H.mobile&&innerHeight>innerWidth&&mode!=='shopjob'){H.blockMove=true;return;}
+    tickEmotes(dt);director.tick(dt);
+    if(H.cinematic||(talk?.sticky&&talk.staged)){H.blockMove=true;return;}
     clock += dt; cool = Math.max(0, cool - dt);
-    if (!dying && clock >= focusRegenAt && focus < MAGIC.focusMax) {
-      focus = Math.min(MAGIC.focusMax, focus + MAGIC.focusRegen * dt);
+    if (!dying && clock >= focusRegenAt && focus < maxFocus()) {
+      focus = Math.min(maxFocus(), focus + MAGIC.focusRegen * dt);
       renderFocus();
     }
-    if (preparing?.charging && (mode || dying || world.inside || status.stun > clock)) stopCharge();   // 開介面、倒下等：只中斷詠唱，保留目前選擇的魔法（第 17 節存檔）
+    if (preparing?.charging && (mode || dying || status.stun > clock)) stopCharge();   // 開介面、倒下等：只中斷詠唱，保留目前選擇的魔法（第 17 節存檔）
     if (world.inside !== lastInside) {
       lastInside = world.inside;
       FX().clear();
@@ -4539,32 +5698,52 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     const beforeDay = st.clock.day, wasOpen = guildOpen();
     if (mode === 'cook') cookStep();                              // 做早餐：火候用真實時間走，世界時間照常推進（開發指令 06）
     advanceWorldTime(elapsed);
+    shopJobs.tick();
+    if (mode === 'shopjob' && (!craftOpenHere(shopKey) || panel.dataset.job === 'market' && !shopJobs.hours(shopKey, 'market'))) close();
     if (world.inside === 'guild' && guildOpen()) {                // 打烊前 30、10 分鐘提醒
       const left = GUILD_CLOSE - st.clock.min;
       for (const wm of CLOSING_WARN) { const k = `${st.clock.day}-guild-${wm}`; if (left <= wm && !warned.has(k)) { warned.add(k); toast(`艾琳：「再 ${wm} 分鐘公會就要打烊囉（${hhmm(GUILD_CLOSE)}）～」`); } }
     }
     if (!dying && mode !== 'death' && wasOpen && (!guildOpen() || beforeDay !== st.clock.day) && world.inside === 'guild') {
-      if (mode === 'ledger' || mode === 'board') close();
+      if (mode) close();
       sayTo([E(`啊，已經 ${hhmm(GUILD_CLOSE)} 了！公會要打烊囉～明天早上 ${hhmm(GUILD_OPEN)} 再來吧！`)], true);
       setTimeout(() => { if (!dying && mode !== 'death' && world.inside === 'guild') { endTalk(); world.go('town'); toast('公會打烊了，回到了風鈴鎮'); } }, 2600);
     }
     shopTick();                                                   // 店鋪：打烊前提醒、打烊送客
-    if ((clockT -= dt) <= 0) { clockT = 0.5; renderClock(); world.setTime?.(st.clock.min / 60); }
+    storyStep(dt);                                                // 主線劇情：自動觸發的事件、教學道具
+    if ((clockT -= dt) <= 0) {
+      clockT = 0.5; renderClock(); world.setTime?.(st.clock.min / 60);
+      if (mode === 'log' && logTab === 'shop') {
+        const route = panel.querySelector('[data-shop-job="bread"]');
+        if (route) {
+          const label = shopJobs.status('bread');
+          if (route.textContent !== label) route.textContent = label;
+        }
+      }
+    }
     if ((saveT -= dt) <= 0) { saveT = 6; deliverMailbox(); save(st); }
     if (aiming && (mode || dying)) cancelAim(true);                // 開了介面或倒下：取消瞄準（不消耗）
     const hp = H.hero && H.hero.group.position; if (!hp) return;
+    staffWaiting = world.stepStaff?.(st.clock.min, dt, Boolean(mode || talk || dying), hp, talk?.staff);
+    staffBubble.hidden = !staffWaiting;
+    if (staffWaiting) {
+      const [x,y] = toScreen(staffWaiting.x,staffWaiting.y,staffWaiting.z);
+      staffBubble.style.left = x + 'px';
+      staffBubble.style.top = y + 'px';
+    }
     if (!dying && hp.x > TOWN_EDGE_X) st.lastTown = DEFAULT_TOWN;   // 記錄最後到訪的城鎮（目前只有風鈴鎮；它的範圍在 x > -50）
     if (mode === 'ledger' && (!near || (near.kind !== 'desk' && near.kind !== 'innbook'))) close();
     if (mode === 'towel' && (!near || near.kind !== 'towels')) close();
     // the lodging runs out at its check-out time
     if (st.lodging && (st.clock.day > st.lodging.untilDay || (st.clock.day === st.lodging.untilDay && st.clock.min >= st.lodging.untilMin))) { st.lodging = null; toast('綿羊亭的房間到退房時間了'); save(st); }
     // 攻擊時轉向游標那一側
-    if (swing) swing.scale.x = flipUntil > clock ? flipSide * Math.sign(H.hero.pivot.scale.x || 1) : 1;
+    if (H.heroTurn === 'directional') H.hero.group.userData.aimHeading = flipUntil > clock ? aimHeading : undefined;
+    else if (swing) swing.scale.x = flipUntil > clock ? flipSide * Math.sign(H.hero.pivot.scale.x || 1) : 1;
     // 奔跑與體力
-    const running = shiftDown && H.heroMoving && !tired && !mode && stamina > 0;
+    const running = (shiftDown || touchRun) && H.heroMoving && !tired && !mode && stamina > 0;
     H.heroRunning = running;                                       // 腳步聲依走路／奔跑換音色
-    if (running) { stamina = Math.max(0, stamina - 30 * dt); lastRun = clock; if (stamina <= 0) { tired = true; toast('跑不動了…喘口氣'); } }
-    else if (clock - lastRun > 0.6) stamina = Math.min(100, stamina + 22 * dt);
+    if (running) { stamina = Math.max(0, stamina - (30 / (1 + st.progress.alloc.END * .03)) * dt); lastRun = clock; if (stamina <= 0) { tired = true; toast('跑不動了…喘口氣'); } }
+    else if (clock - lastRun > 0.6) stamina = Math.min(100, stamina + (22 + st.progress.alloc.END * .35) * dt);
     if (tired && stamina >= 35) tired = false;
     chargeStep(dt, running);                                       // 長按蓄力（奔跑會取消）
     H.speedMul = (running ? 1.75 : 1) * (preparing?.charging ? MAGIC.chargeMoveMul : 1) * (buffs.haste > clock ? buffs.hasteMul : 1) * (status.slow > clock ? 0.55 : 1) * (status.bind > clock ? 0.4 : 1) * (status.stink > clock ? 0.8 : 1);
@@ -4574,6 +5753,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     } else stamEl.style.opacity = 0;
     // 中毒：每秒 1 點
     if (status.poison > clock && clock > status.poisonTick) { status.poisonTick = clock + 1; hurt(1, null, '中毒'); }
+    renderQuestMarker();
     if ((statusT -= dt) <= 0) { statusT = 0.4; renderStatus(); }
     // 魔物的反應與出手
     for (const [i, f] of foes.entries()) {
@@ -4587,7 +5767,9 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       else if (f.wind > 0) {                                                        // 蓄力：抖動，然後出手
         f.wind -= dt; f.h.pivot.rotation.z = Math.sin(clock * 38) * 0.09;
         if (f.wind <= 0) { f.h.pivot.rotation.z = 0; fire(f); }
-      } else if (f.aggro > clock && f.cd <= 0 && d < f.D.range && !mode && !world.inside) { f.wind = f.kind === 'spirit' ? 0.8 : 0.65; f.cd = 2.3 + Math.random() * 1.2; }
+      } else if (f.aggro > clock && f.cd <= 0 && d < f.D.range && !mode && !world.inside) { combatStoryHint(); f.wind = f.kind === 'spirit' ? 0.8 : 0.65; f.cd = 2.3 + Math.random() * 1.2; }
+      f.h.group.userData.facingHeading = f.wind > 0 && d > 0.001
+        ? Math.atan2(hp.x - p.x, hp.z - p.z) : undefined;
       // 名牌：交戰中、受傷或靠近時顯示
       const show = (f.aggro > clock || f.hp < f.max || d < 7) && d < 22;
       if (show) {
@@ -4599,6 +5781,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       } else pl.el.style.opacity = 0;
     }
     bossTick(dt, hp, running);
+    updateCastGuides();
     FX().update(dt);
     // 彈幕與箭
     for (let i = shots.length - 1; i >= 0; i--) {
@@ -4624,7 +5807,7 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
       prompt.style.left = sx + 'px'; prompt.style.top = sy + 'px';
       const label = `<span class="pc-kbd">E</span>${labelOf(near)}`;
       const html = workPrompt ? `<button type="button">${label}</button>` : label;
-      if (prompt.innerHTML !== html) prompt.innerHTML = html;
+      setMarkup(prompt, html);
       prompt.style.opacity = 1;
     } else prompt.style.opacity = 0;
   };
@@ -4632,14 +5815,97 @@ export function initGame({ H, world, inter = [], foes: foeList = [], bosses: bos
     const html = (status.slow > clock ? '<div class="pc-chip pc-status slow">黏住了・變慢</div>' : '') + (status.poison > clock ? '<div class="pc-chip pc-status poison">中毒</div>' : '') + (status.stink > clock ? '<div class="pc-chip pc-status stink">惡臭</div>' : '') + (status.bind > clock ? '<div class="pc-chip pc-status slow">電網束縛</div>' : '') + (status.stun > clock ? '<div class="pc-chip pc-status poison">麻痺！</div>' : '')
       + (ward.until > clock && ward.hp > 0 ? `<div class="pc-chip pc-status buff">魔法護衣 ${ward.hp}・${Math.max(1, Math.ceil(ward.until - clock - 1e-9))} 秒</div>` : '')
       + (buffs.haste > clock ? `<div class="pc-chip pc-status buff">風之加護 ${Math.ceil(buffs.haste - clock)}s</div>` : '') + (buffs.guard > clock ? `<div class="pc-chip pc-status buff">岩石護壁 ${Math.ceil(buffs.guard - clock)}s</div>` : '') + (aiming ? `<div class="pc-chip pc-status buff">瞄準中：${ITEMS[aiming.id].use.label}（右鍵取消）</div>` : '');
-    const el = $('pc-stat'); if (el.innerHTML !== html) el.innerHTML = html;
+    const el = $('pc-stat'); setMarkup(el, html);
   }
   // 讀檔：恢復上次選擇的魔法（第 17 節）
   if (st.magic.selected && learned(st.magic, st.magic.selected)) preparing = { id: st.magic.selected, charging: false, t: 0, ready: false, aim: null };
+  if (H.mobile) {
+    document.body.classList.add('pc-mobile');
+    const controls = document.createElement('section');
+    controls.className = 'pc-touch';
+    controls.innerHTML = `<div class="pc-stick" role="img" aria-label="移動搖桿"><i></i></div>
+      <div class="pc-touch-actions"><button data-touch="run">衝刺</button><button data-touch="interact">互動</button><button data-touch="magic">技能</button></div>
+      <div class="pc-touch-menu"><button data-touch="bag">背包</button><button data-touch="gear">裝備</button><button data-touch="abilities">能力</button><button data-touch="log">任務</button><button data-touch="research">研究</button></div>`;
+    root.appendChild(controls);
+    const portrait = document.createElement('div');
+    portrait.className = 'pc-rotate';
+    portrait.textContent = '請將手機轉橫遊玩';
+    root.appendChild(portrait);
+    const stick = controls.querySelector('.pc-stick'), knob = stick.firstElementChild;
+    let steeringId = null, runId = null;
+    const resetTouch = () => {
+      steeringId = runId = null;
+      touchRun = false;
+      knob.style.transform = '';
+      window.__papercraft?.steer(null);
+    };
+    const moveTouch = (event) => {
+      if (event.pointerId !== steeringId) return;
+      if (mode || wheel || H.cinematic) { resetTouch(); return; }
+      const b = stick.getBoundingClientRect(), x = event.clientX-b.left-b.width/2, z = event.clientY-b.top-b.height/2;
+      const r = Math.hypot(x,z), scale = Math.min(1,b.width*.30/(r||1));
+      knob.style.transform = `translate(${x*scale}px,${z*scale}px)`;
+      if (r < 8) window.__papercraft?.steer(null);
+      else {
+        const angle = Math.round(Math.atan2(x,z)/(Math.PI/4))*(Math.PI/4);
+        window.__papercraft?.steer(Math.sin(angle),Math.cos(angle));
+      }
+    };
+    stick.addEventListener('pointerdown', (e) => {
+      if (steeringId !== null || mode || H.cinematic) return;
+      steeringId = e.pointerId; stick.setPointerCapture(e.pointerId); moveTouch(e);
+    });
+    stick.addEventListener('pointermove',moveTouch);
+    for (const event of ['pointerup','pointercancel','lostpointercapture'])
+      stick.addEventListener(event,(e)=>{if(e.pointerId===steeringId){steeringId=null;knob.style.transform='';window.__papercraft?.steer(null);}});
+    const run = controls.querySelector('[data-touch=run]');
+    run.addEventListener('pointerdown',(e)=>{runId=e.pointerId;run.setPointerCapture(e.pointerId);touchRun=true;});
+    for (const event of ['pointerup','pointercancel','lostpointercapture'])
+      run.addEventListener(event,(e)=>{if(e.pointerId===runId){runId=null;touchRun=false;}});
+    addEventListener('blur',resetTouch);
+    addEventListener('resize',resetTouch);
+    controls.addEventListener('click',(e)=>{
+      const key=e.target.closest('[data-touch]')?.dataset.touch;
+      if (!key || key==='run' || (H.cinematic && key!=='interact')) return;
+      if (key==='interact') {
+        if (mode==='talk') advance();
+        else if (!mode && !preparing?.charging) {
+          const it=interactionAt(H.hero.group.position);
+          if(it) interact(it); else pickup();
+        }
+      } else if (key==='magic') {
+        if(mode==='touch-magic') close(); else if(!mode) open('touch-magic');
+      } else if (key==='research') {
+        if(mode==='research')close();else if(!mode)openResearch();
+      } else if(mode===key) close();
+      else if(!mode) open(key);
+    });
+    const hotbar=$('pc-hotbar');
+    let hotTap;
+    hotbar.addEventListener('pointerdown',e=>{
+      const key=e.target.closest('[data-hot]');
+      if(e.pointerType==='touch'&&key)hotTap={pointer:e.pointerId,i:Number(key.dataset.hot),x:e.clientX,y:e.clientY};
+    });
+    addEventListener('pointermove',e=>{
+      if(hotTap?.pointer===e.pointerId&&Math.hypot(e.clientX-hotTap.x,e.clientY-hotTap.y)>9)hotTap=null;
+    });
+    addEventListener('pointercancel',()=>{hotTap=null;});
+    addEventListener('pointerup',e=>{
+      if(hotTap?.pointer!==e.pointerId)return;
+      const i=hotTap.i;hotTap=null;
+      if(!mode&&!H.cinematic)useHot(i);
+    });
+    panel.addEventListener('click',(e)=>{
+      const id=e.target.closest('[data-touch-spell]')?.dataset.touchSpell;
+      if(mode==='touch-magic'&&id){close();prepareSpell(id);}
+    });
+  }
   updateKeyHints(); hud(); renderFocus(); renderSpellChip(); H.onStep(tick);
   prompt.addEventListener('click', () => { if (!mode && !wheel && !preparing?.charging && near?.kind === 'craft') interact(near); });
   window.__shop = { state: st, open, close, buy, sell, equipAt, unequip, useAt, useHot, attack, foes, shots, stats, takeQuest, interact: (k) => interact(k), say: sayTo, erin: () => sayTo(erinMenu()), advance, choose,
-    ...(capture ? { advanceWorldTime, postingsFor, boardConfig: BOARD, setKey, bagLimit, pickRange,
+    // 主線劇情（測試用）：引擎、劇情可用的功能、場景（go／inside／dummy）、目前的對話與登記表狀態
+    storyDebug: { get engine() { return story; }, api: storyApi, world, inter, get talk() { return talk && { i: talk.i, page: talk.pages[talk.i] && { who: talk.pages[talk.i].who, text: talk.pages[talk.i].text, choices: (talk.pages[talk.i].choices || []).map(([l]) => l) } }; }, get reg() { return reg && { ...reg, picks: [...reg.picks] }; }, get mode() { return mode; }, get sleeping() { return sleeping; }, setFocus: (v) => { focus = v; renderFocus(); }, clearCooldowns: () => { for (const k of Object.keys(spellCooldowns)) delete spellCooldowns[k]; } },
+    ...(capture ? { advanceWorldTime, postingsFor, boardConfig: BOARD, setKey, bagLimit, pickRange, get attackReady() { return cool <= 0; },
       bossConfig: BOSS_DEF, journalKnown: known, moneyText, turnIn,
       save: () => save(st) } : {}),
     elements: ELEMENTS, spells: SPELLS, magicConfig: MAGIC, elementMul, castSpell, prepareSpell, cancelSpell,

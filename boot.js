@@ -1,3 +1,9 @@
+import { t, watchLanguage } from './lib/i18n.js';
+
+window.__paperTranslate = t;
+const loading = document.getElementById('loading');
+if (loading) watchLanguage(loading);
+
 // 遊戲入口：依序載入開始畫面 → 等玩家開始 → 3D 場景。每個階段回報給 index.html 的看門狗，
 // 任何一步失敗都在載入畫面上顯示原因與「重新載入」，不會永遠停在「正在剪紙、摺紙中」。
 const boot = window.__boot || { stage() {}, fail() {} };

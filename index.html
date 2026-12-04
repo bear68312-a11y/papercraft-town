@@ -14,7 +14,10 @@
   function render(title, detail, showRetry) {
     var l = el(); if (!l) return;
     var t = l.querySelector('[data-l=title]'), d = l.querySelector('[data-l=detail]'), b = l.querySelector('[data-l=retry]');
-    if (t) t.textContent = title; if (d) d.textContent = detail || ''; if (b) b.style.display = showRetry ? '' : 'none';
+    var translate = window.__paperTranslate || function (value) { return value; };
+    if (t) t.textContent = translate(title);
+    if (d) d.textContent = translate(detail || '');
+    if (b) { b.textContent = translate('重新載入'); b.style.display = showRetry ? '' : 'none'; }
   }
   function retry() {
     // 換另一個 three.js 來源再試一次（第一個來源可能被這個網路擋住）
@@ -55,7 +58,7 @@
   // 看門狗：機器在做事的階段太久就提示；等待玩家按「開始」的期間不算
   setInterval(function () {
     if (done) return;
-    if (window.__papercraft && window.__papercraft.ready && window.__gameReady) { done = true; diag.push(['ready', Math.round(performance.now())]); var l = el(); if (l) { l.style.opacity = 0; setTimeout(function () { l.remove(); }, 700); } return; }
+    if (window.__papercraft && window.__papercraft.ready && window.__gameReady) { done = true; diag.push(['ready', Math.round(performance.now())]); var l = el(); if (l) { l.style.opacity = 0; l.style.pointerEvents = 'none'; setTimeout(function () { l.remove(); }, 700); } return; }
     if (failed || stage === 'menu') return;
     var waited = Date.now() - since;
     if (waited > SLOW_MS) render('正在剪紙、摺紙中…', (STAGE_TEXT[stage] || '') + '，比平常久了一點（' + Math.round(waited / 1000) + ' 秒）。網路或裝置較慢時請再等等，或按「重新載入」。', true);
@@ -97,7 +100,7 @@
     return fetch(SRC[name], { method: 'HEAD', mode: 'cors', signal: ac.signal }).then(function (r) { clearTimeout(t); return r.ok; }, function () { clearTimeout(t); return false; });
   }
   function begin(name) {
-    var v = '?v=' + Date.now(), files = ['start.js', 'scene.js', 'harness.js', 'game-ui.js', 'magic-fx.js', 'magic-research.js', 'ground-fx.js', 'ui-art.js', 'lib/paperkit-2d.js', 'lib/paperkit-3d.js', 'lib/paper-life.js', 'lib/paper-motion.js', 'lib/paper-sound.js', 'lib/paper-music.js'];
+    var v = '?v=' + Date.now(), files = ['start.js', 'scene.js', 'harness.js', 'game-ui.js', 'magic-fx.js', 'magic-research.js', 'ground-fx.js', 'ui-art.js', 'lib/paperkit-2d.js', 'lib/paperkit-3d.js', 'lib/paper-life.js', 'lib/character-directions.js', 'lib/staff-navigation.js', 'lib/residents.js', 'lib/resident-adventures.js', 'lib/resident-chat.js', 'lib/shop-jobs.js', 'lib/quest-art.js', 'lib/cutscene.js', 'lib/story.js', 'lib/story-ch1.js', 'lib/i18n.js', 'lib/locale-text.js', 'lib/paper-motion.js', 'lib/paper-sound.js', 'lib/paper-music.js'];
     // the import map gets a fresh version on every project file, so the browser never runs an old cached copy after an update
     var imports = { three: SRC[name], 'papercraft/': './' };
     for (var i = 0; i < files.length; i++) { imports['./' + files[i]] = './' + files[i] + v; imports['papercraft/' + files[i]] = './' + files[i] + v; }

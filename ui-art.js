@@ -1,7 +1,11 @@
 import { EXTRA_SPELLS } from './magic-research.js';
 
 const svg = (size, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" aria-hidden="true" focusable="false">${body}</svg>`;
-const paper = (edge, body) => svg(64, `<g stroke="${edge}" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round">${body}</g>`);
+const paper = (edge, body) => svg(64, `<path fill="${edge}" opacity=".26" d="M32 5 58 18v28L33 62 7 48V19Z"/>
+  <path fill="#fff2d1" stroke="${edge}" stroke-width="1.6" d="M32 2 57 16v29L32 59 7 45V16Z"/>
+  <path fill="none" stroke="${edge}" opacity=".35" d="M32 6 53 18v25L32 55 11 43V18Z"/>
+  <g transform="translate(5 4) scale(.84)" stroke="${edge}" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round">${body}</g>
+  <path fill="${edge}" d="m32 3 3 3-3 3-3-3Zm0 48 3 3-3 3-3-3Z"/>`);
 
 const spellPaperColors = {
   木: ['#345035', '#84a36d', '#d9e4a2'], 水: ['#2d607b', '#76b3c9', '#d4eef2'],

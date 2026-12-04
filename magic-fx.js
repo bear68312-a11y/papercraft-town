@@ -626,11 +626,21 @@ export function createMagicFx(options = {}) {
       piece(e, 'spike', i % 2 ? light : ink), piece(e, 'facet', i % 2 ? ink : light),
     ]) : [];
     const rim = piece(e, gentle ? 'ring' : 'band', ink);
+    const echo = piece(e, 'ring', light);
+    const sigils = Array.from({ length: 6 }, () => piece(e, theme[2], light, true));
     const flash = element === '雷' ? piece(e, 'glint', light) : null;
     e.draw = (t) => {
       bits(t);
       const spread = ease(t * 3);
       const rRim = r * (.62 + spread * .38);
+      const reach = Math.min(4, Math.max(r, Number(c.radius) || r));
+      const ripple = reach * (.35 + .65 * ease(t * 1.7));
+      paint(echo, x, .066, z, ripple, ripple, -t * .8, .45 * fade(t, .46), '地');
+      sigils.forEach((mesh, i) => {
+        const a = i * TAU / sigils.length + t * .85;
+        paint(mesh, x + Math.cos(a) * ripple * .82, .12 + t * .38, z + Math.sin(a) * ripple * .82,
+          .16, .21, a, .62 * fade(t, .39), '鏡');
+      });
       paint(rim, x, .057, z, rRim, rRim, 0, (gentle ? .29 : .87) * fade(t, .59), '地');
       layers.forEach((mesh, i) => {
         const angle = i * TAU / layers.length + .45;

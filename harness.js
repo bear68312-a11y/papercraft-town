@@ -146,12 +146,17 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
   const SS = Math.max(1, Number(Q.get('ss')) || 1);
   const pair = (s, re) => { const m = re.exec(String(s ?? '')); return m ? [Number(m[1]), Number(m[2])] : null; };
   const SIZE = pair(Q.get('size'), /^(\d+)x(\d+)$/i) || size;
-  const ASPECT = (() => { const p = pair(Q.get('aspect') ?? aspect, /^([\d.]+)\s*[:x/]\s*([\d.]+)$/i); return p ? p[0] / p[1] : typeof aspect === 'number' ? aspect : null; })();
+  const mobile = matchMedia('(pointer: coarse) and (hover: none)').matches && !Q.has('capture');
+  let quality=Q.get('quality');
+  if(!quality){try{quality=localStorage.getItem('paper-quality');}catch{}}
+  const lite=quality==='low'||(mobile&&quality!=='high');
+  const autoPixels = !quality && !Q.has('capture') && !Q.has('ss') ? 1600000 : Infinity;
+  const ASPECT = (() => { const p = pair(Q.get('aspect') ?? aspect, /^([\d.]+)\s*[:x/]\s*([\d.]+)$/i); return p ? p[0] / p[1] : typeof aspect === 'number' ? aspect : mobile ? 16/9 : null; })();
   function frameBox() {   // drawing size (CSS px; times pr = device px), its size on screen (cw x ch) and pixel ratio
     if (SIZE) { const k = Math.min(1, innerWidth / SIZE[0], innerHeight / SIZE[1]); return { w: SIZE[0], h: SIZE[1], cw: SIZE[0] * k, ch: SIZE[1] * k, pr: SS }; }
-    const pr = Math.min(3, Math.min(devicePixelRatio, 2) * SS);
-    if (ASPECT) { const cw = Math.min(innerWidth, innerHeight * ASPECT), ch = cw / ASPECT; return { w: Math.round(cw), h: Math.round(ch), cw, ch, pr }; }
-    return { w: innerWidth, h: innerHeight, cw: innerWidth, ch: innerHeight, pr };
+    const ratio = (w, h) => lite ? 1 : Math.min(3, Math.min(devicePixelRatio, 2) * SS, Math.sqrt(autoPixels / (w * h)));
+    if (ASPECT) { const cw = Math.min(innerWidth, innerHeight * ASPECT), ch = cw / ASPECT; return { w: Math.round(cw), h: Math.round(ch), cw, ch, pr: ratio(cw,ch) }; }
+    return { w: innerWidth, h: innerHeight, cw: innerWidth, ch: innerHeight, pr: ratio(innerWidth,innerHeight) };
   }
   // The view is authored for 16:9. Another shape keeps the lens on its SHORT side: a 9:16 frame is the 16:9 camera
   // turned upright (the hero keeps his size against the frame's width; it sees more of the world above and below), a
@@ -216,7 +221,7 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
   // Print resolution: the kit's prints are tuned for a 1080 px short side at the template's distance and lens (~35 px
   // per world unit at the target). A bigger output (?size: a 4K frame prints 2x; a tall frame brought closer by its
   // mag) or a closer camera prints finer and builds slower; the live window keeps 1x for its size. ?res= sets it.
-  const PRINT = Number(Q.get('res')) || Math.min(2.5, Math.max(1, (SIZE ? LENS.mag * Math.min(...SIZE) : 1080) / (2 * view.dist * Math.tan(rad(view.fov / 2))) / 35.4));
+  const PRINT = Number(Q.get('res')) || (lite ? .64 : Math.min(2.5, Math.max(1, (SIZE ? LENS.mag * Math.min(...SIZE) : 1080) / (2 * view.dist * Math.tan(rad(view.fov / 2))) / 35.4)));
   setPrintScale(PRINT);
   const frame = { w: box0.w, h: box0.h, aspect: LENS.aspect, fovY: LENS.fovY, wide: LENS.wide, tall: LENS.tall, lat: LENS.lat, mag: LENS.mag, printScale: PRINT, size: SIZE };
   // the paper stock under every print and the ground: warm cream by default; a cold world (snow, ice, a pale station)
@@ -491,7 +496,7 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
   /** A group whose printed panes glow (P.glow): dim by day, lit at dusk and night. */
   const glowing = (group) => { glowers.push(group); group.traverse((o) => o.userData.setGlow?.(0.35)); };
 
-  const H = { THREE, P2, flags, renderer, scene, camera, paper, view, target, walk, hinges, spots, bounds, frame, heroHeight, groundAt, stack, dome,
+  const H = { THREE, P2, flags, mobile, lite, renderer, scene, camera, paper, view, target, walk, hinges, spots, bounds, frame, heroHeight, walkSpeed: 1.9 * heroHeight, groundAt, stack, dome,
     printGround, popup, printed, cardOpts, inFrame, inReach, walkArea, sharpAt, lamp, glowing, hero: null, heroStride: null, stepHooks: [], onStep: (fn) => H.stepHooks.push(fn), restartHooks: [], onRestart: (fn) => H.restartHooks.push(fn), heroTurn: 'yaw',
     setHero: (h, { stride = null, turn = 'yaw', step = null, surface = null, steps = true } = {}) => { H.hero = h; H.heroStride = stride; H.heroTurn = turn; H.heroStep = step || heroHeight / 3; H.heroSurface = surface; H.heroSteps = steps; },
     cameraController: null, setCameraController: (fn) => { H.cameraController = fn; },
@@ -512,9 +517,10 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
     const lights = paperLights(scene, L);
     PAPER_LIGHT.leak.value.set(L.leak);      // the world's shadow colour (light.leak), more saturated than the ground, never grey (default: a warm ground's day amber; other light: assets/lights.json)
     enableSoftShadows(lights.key, { softness: L.softness, maxPenumbra: L.maxPenumbra });
+    if (lite) renderer.shadowMap.enabled = false;
     const post = new PaperPost(renderer, scene, camera, { haze: '#d8bf8e', hazeStart: 34, hazeEnd: 95, hazeAmount: 0.3, focusBand: 0.3, ramp: 0.3, maxBlur: 18,
       tint: [1.03, 0.985, 0.98], saturation: 0.96, greenDesat: 0.3, exposure: 0.82, contrast: 1.18, vignette: 0.03, ...lens });
-    H.sharpFx = post;
+    H.sharpFx = lite ? null : post;
     // Moods, and light that changes over time. H.mixMood(a, b = a, k = 0) applies mood a blended k (0..1) of the way to
     // mood b: names in `moods`, 'day' (the light this world was built with) or mood objects { key, ki, dir, fill, fi,
     // sky, skyG, si, leak, wrap, glow, lamp, post: { ...lens and grade keys } }; a key a mood leaves out takes the day
@@ -627,10 +633,12 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
     const KEYS = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
     const keys = new Set(), heroPos = new THREE.Vector3(), camOff = new THREE.Vector3(), shadowAt = new THREE.Vector3().copy(target);
     const HERO0 = new THREE.Vector3(), TARGET0 = new THREE.Vector3().copy(target);   // FO: the follow offset for this frame shape
-    const SPEED = 1.9 * heroHeight, ACCEL = 28 * heroHeight, TURN = 13, LEAN = 3.5 * Math.PI / 180, LEAN_W = 2 * Math.PI * 3.4, LEAN_Z = 0.75, ROLL = 4 * Math.PI / 180;
+    // ACCEL：約 0.14 秒到全速、同樣時間停下（現代動作遊戲的手感；原本 0.07 秒幾乎是瞬間起停，顯得頓）
+    const SPEED = H.walkSpeed, ACCEL = 14 * heroHeight, TURN = 13, LEAN = 3.5 * Math.PI / 180, LEAN_W = 2 * Math.PI * 3.4, LEAN_Z = 0.75, ROLL = 4 * Math.PI / 180;
     let facing = 1, moved = false;   // moved: the hero has walked (keys or walkPath): the camera follows, the lens too
     let walked = 0, gait = 0;        // the distance walked and how much he is walking (0 standing .. 1 striding)
     let stepN = 0;                   // footfalls so far (one per H.heroStep walked)
+    let steeringHeading = null;
     let heading = 0, heading0 = 0, yawRate = 0, lean = 0, leanV = 0; const vel = new THREE.Vector3();
     let looking = false;             // a look() review frame holds the camera until restart()
     let steering = null;             // steer(x, z): the wanted direction on the page, as if held on a stick
@@ -767,20 +775,31 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
     }
     const assistOff = () => { aYaw = aPitch = aYawV = aPitchV = gYaw = gPitch = 0; occT = clearT = checkT = heldT = 0; blockers = null; };
     const sync = () => { if (hero) hero.group.position.set(heroPos.x, heroPos.y + 0.02, heroPos.z); };
+    H.scriptHero = (x,z) => {
+      const dx=x-heroPos.x,dz=z-heroPos.z;
+      heroPos.x=x;heroPos.z=z;
+      heroPos.y=walk.surface(x,z)?.y ?? heroPos.y;
+      if(Math.hypot(dx,dz)>.001){steeringHeading=heading=Math.atan2(dx,dz);walked+=Math.hypot(dx,dz);H.heroStride?.(walked,1);}
+      sync();pose(0);
+    };
     const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
     const pose = (dt) => {                                    // heading (or the flip), lean and roll on the model
       if (!hero) return;
       const node = hero.pivot.children[0];
+      H.heroHeading = H.heroTurn === 'directional' && steeringHeading !== null ? steeringHeading : heading;
+      H.heroFacing = facing;
+      if (H.heroTurn === 'directional') return;
       if (H.heroTurn === 'flip') { hero.pivot.scale.x += (facing - hero.pivot.scale.x) * (1 - Math.exp(-dt * 14)); return; }
       hero.group.rotation.y = heading;
       if (node) { node.rotation.x = lean; node.rotation.z = -Math.max(-ROLL, Math.min(ROLL, 0.035 * yawRate)); }
     };
     function walkStep(dt) {
       let ix = 0, iz = 0;
-      if (!H.blockMove) for (const c of keys) { ix += KEYS[c][0]; iz += KEYS[c][1]; }   // H.blockMove: the scene's UI holds her still (a panel or a talk is open)
-      if (!H.blockMove && steering) [ix, iz] = steering;
-      if (H.blockMove) vel.set(0, 0, 0);                       // steer(x, z): a scripted stick (a video along a route)
+      if (!H.blockMove && !H.cinematic) for (const c of keys) { ix += KEYS[c][0]; iz += KEYS[c][1]; }   // H.blockMove: the scene's UI holds her still (a panel or a talk is open)
+      if (!H.blockMove && !H.cinematic && steering) [ix, iz] = steering;
+      if (H.blockMove || H.cinematic) vel.set(0, 0, 0);                       // steer(x, z): a scripted stick (a video along a route)
       const il = Math.hypot(ix, iz), wx = il ? ix / il : 0, wz = il ? iz / il : 0;
+      if (il) steeringHeading = Math.atan2(wx, wz);
       if (il && !moved) { moved = true; if (focus && !focusAt) { focusFrom.copy(post.focus); focusBlend = 0; } }   // the lens eases from the overview's subject to him
       // velocity: a constant-rate approach to the wanted one
       // H.speedMul: the scene's own multiplier (sprinting, a sticky slime), 1 by default
@@ -859,7 +878,9 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
           post.focus.copy(target);
         }
       }
-      post.render(time);
+      H.beforeRender?.(camera);
+      if (lite) renderer.render(scene,camera);
+      else post.render(time);
     }
     // ?safe=: a vertical platform's UI-safe area (buttons, caption) and the feed crops (4:5, 3:4, 1:1) over a 9:16
     // frame, as fractions [top, right, bottom, left] (references/formats.md); a preview aid, never part of the render
@@ -884,7 +905,7 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
       LENS = L; camera.aspect = L.aspect; camera.fov = L.fovY; camera.updateProjectionMatrix();
       [FO[0], FO[1]] = followFor(L);
       if (shape) { TARGET0.copy(aimed(L)); if (!moved && !looking) { target.copy(TARGET0); placeCamera(view.yaw, view.pitch); } }
-      post.setSize(b.w, b.h); post.bandScale = 1 / L.tall; post.magnify = L.mag;
+      if (!lite) post.setSize(b.w, b.h); post.bandScale = 1 / L.tall; post.magnify = L.mag;
       Object.assign(frame, { w: b.w, h: b.h, aspect: L.aspect, fovY: L.fovY, wide: L.wide, tall: L.tall, lat: L.lat, mag: L.mag });
       drawSafe(b);
     }
@@ -917,7 +938,7 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
       for (const c of H.cues) c.done = false;
       if (moodMixed) { mixMood(MOOD0); moodMixed = false; }   // a film that changed the light starts again in its first light
       if (hero) {
-        heroPos.copy(HERO0); sync(); facing = 1; hero.pivot.scale.x = 1; heading = heading0; yawRate = 0; lean = 0; leanV = 0; vel.set(0, 0, 0); walked = 0; gait = 0; stepN = 0; steering = null; H.heroStride?.(0, 0); pose(0);
+        heroPos.copy(HERO0); sync(); facing = 1; hero.pivot.scale.x = 1; heading = heading0; yawRate = 0; lean = 0; leanV = 0; vel.set(0, 0, 0); walked = 0; gait = 0; stepN = 0; steering = null; steeringHeading = null; H.heroStride?.(0, 0); pose(0);
       }
       moved = false; looking = false; view.dist = DIST0; assistOff();
       for (const fn of H.restartHooks) fn();             // seeded extras (paper-life) replay from t = 0 too
@@ -934,6 +955,7 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
       const tr = r.trace, ta = tr[Math.max(0, tr.length - 8)], tz = tr[tr.length - 1];
       if (points.length) facing = Math.sign(points[points.length - 1][0] - tr[0][0]) || facing;
       if (ta && tz && Math.hypot(tz[0] - ta[0], tz[2] - ta[2]) > 1e-3) heading = Math.atan2(tz[0] - ta[0], tz[2] - ta[2]);   // facing the way he last walked
+      steeringHeading = null;
       if (H.heroTurn === 'flip') hero.pivot.scale.x = facing; else pose(0); // turned already: a capture right after never catches a turn
       return { reached: r.reached, of: points.length, stuck: r.stuck || null, blockedBy: r.blockedBy || null, y: +heroPos.y.toFixed(2), on: r.on ? (r.on.name || r.on.userData?.name || 'structure') : 'page',
         heights: r.trace.filter((_, i) => i % 15 === 0).map((q) => +q[1].toFixed(2)) };
